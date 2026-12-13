@@ -1,0 +1,7 @@
+node_modules/
+data/
+.env
+*.log
+
+# 构建产物不入库：消费方装了 git 依赖后由 prepare 构建（见 AGENTS.md）
+dist/

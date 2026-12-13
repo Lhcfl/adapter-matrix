@@ -1,0 +1,48 @@
+{
+  "name": "@linquebot/adapter-matrix",
+  "version": "0.1.2",
+  "description": "Matrix adapter for Koishi/Satori, built on matrix-bot-sdk",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "license": "MIT",
+  "keywords": [
+    "matrix",
+    "bot",
+    "koishi",
+    "satori",
+    "adapter",
+    "impl:adapter"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Lhcfl/adapter-matrix.git"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/**/*.test.ts",
+    "prepare": "tsc -p tsconfig.build.json"
+  },
+  "dependencies": {
+    "@vector-im/matrix-bot-sdk": "^0.12.0",
+    "html5parser": "^3.0.0"
+  },
+  "peerDependencies": {
+    "@satorijs/core": "^4.6.0"
+  },
+  "devDependencies": {
+    "@satorijs/core": "^4.6.1",
+    "@types/node": "^24.10.1",
+    "typescript": "^7.0.2"
+  }
+}

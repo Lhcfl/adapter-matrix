@@ -1,0 +1,6 @@
+packages:
+  - '.'
+
+# matrix-bot-sdk 把加密原生库作为硬依赖，靠 postinstall 下载预编译二进制
+allowBuilds:
+  '@matrix-org/matrix-sdk-crypto-nodejs': true
