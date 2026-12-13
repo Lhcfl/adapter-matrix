@@ -1,7 +1,7 @@
 import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { decodeMessage, guessQuotedUserId } from '../src/decoder.ts'
+import { decodeMessage, decodeSession, guessQuotedUserId } from '../src/decoder.ts'
 
 const quoted = { id: '$m1', content: '被回复的消息', user: { id: '@bob:example.org' } }
 
@@ -10,6 +10,9 @@ const fakeBot = {
   ctx: { bots: [] },
   connection: { mediaUrl: (mxc?: string) => mxc },
   getMessage: async () => quoted,
+  // 测试里默认没有成员状态（对应「拉不到 /state」的退路）
+  resolveMember: async () => undefined,
+  invalidateMembers: () => {},
   logger: { warn() {}, debug() {}, info() {}, error() {} },
 } as any
 
@@ -129,6 +132,8 @@ describe('sync 形状的事件（没有 room_id）', () => {
       calls.push({ roomId, eventId })
       return { id: eventId, content: '被回复的消息', user: { id: '@bob:example.org' } }
     },
+    resolveMember: async () => undefined,
+    invalidateMembers: () => {},
     session: () => {
       const session: any = { event: {}, setInternal() { return session } }
       return session
@@ -166,5 +171,50 @@ describe('调试落盘', () => {
     assert.equal(lines.length, 2)
     assert.equal(JSON.parse(lines[0]!).eventId, '$1')
     assert.deepEqual(JSON.parse(lines[1]!).raw, { b: 2 })
+  })
+})
+
+describe('decodeSession 的发送者信息', () => {
+  function memberBot(displayname: string | undefined) {
+    return {
+      userId: '@linquebot:example.org',
+      ctx: { bots: [] },
+      connection: { mediaUrl: (mxc?: string) => mxc, isDirect: () => false, stateEvent: async () => undefined },
+      logger: { warn() {}, debug() {}, info() {}, error() {} },
+      getMessage: async () => undefined,
+      resolveMember: async () => (displayname ? { displayname, membership: 'join' } : undefined),
+      invalidateMembers: () => {},
+      session: () => {
+        const session: any = { event: {}, setInternal() { return session } }
+        return session
+      },
+    } as any
+  }
+
+  function event() {
+    return {
+      type: 'm.room.message',
+      event_id: '$m1',
+      room_id: '!room:example.org',
+      sender: '@alice:example.org',
+      origin_server_ts: 1700000000000,
+      content: { msgtype: 'm.text', body: 'hi' },
+    } as any
+  }
+
+  test('从房间成员状态取 displayname，挂到 event.user / event.member', async () => {
+    const session: any = await decodeSession(memberBot('Nil Carulia'), '!room:example.org', event())
+    assert.equal(session.event.user.name, 'Nil Carulia')
+    assert.equal(session.event.member.name, 'Nil Carulia')
+    assert.equal(session.event.user.id, '@alice:example.org')
+    // koishi 的 session.author / session.username 就是把 event.user / event.member 拼起来，
+    // 这里只能验字段（测试用的是普通对象，没有 Session 原型上的 getter）
+  })
+
+  test('拿不到成员状态时退回只有 id 的 user', async () => {
+    const session: any = await decodeSession(memberBot(undefined), '!room:example.org', event())
+    assert.equal(session.event.user.id, '@alice:example.org')
+    assert.equal(session.event.user.name, '@alice:example.org')
+    assert.equal(session.event.member, undefined)
   })
 })

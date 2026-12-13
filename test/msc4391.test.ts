@@ -101,6 +101,8 @@ describe('MSC4391 与 session 的对接', () => {
     connection: { mediaUrl: (mxc?: string) => mxc, isDirect: () => false, stateEvent: async () => undefined },
     logger: { warn() {}, debug() {}, info() {}, error() {} },
     getMessage: async () => ({ id: '$m1', content: 'x', user: { id: '@bob:example.org' } }),
+    resolveMember: async () => undefined,
+    invalidateMembers: () => {},
     session: () => {
       const session: any = { event: {}, setInternal() { return session } }
       Object.defineProperty(session, 'content', {
@@ -169,6 +171,8 @@ describe('MSC4391 命令块 + 引用回复', () => {
       calls.push(`${roomId}/${eventId}`)
       return { id: eventId, content: '被回复的消息', user: { id: '@bob:example.org' } }
     },
+    resolveMember: async () => undefined,
+    invalidateMembers: () => {},
     session: () => {
       const session: any = { event: {}, setInternal() { return session } }
       Object.defineProperty(session, 'content', {

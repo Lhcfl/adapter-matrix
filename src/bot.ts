@@ -96,6 +96,8 @@ export class MatrixBot<C extends Context = Context> extends Bot<C, MatrixConfig>
   private publishedDescriptions = new Map<string, Map<string, string>>()
   /** 已处理过的邀请，避免「sync 事件」和「启动补拉」重复处理 */
   private handledInvites = new Set<string>()
+  /** displayname 不长变，缓存一分钟足够，也避免每条消息都拉 /state */
+  private static readonly MEMBER_CACHE_TTL = 60_000
 
   constructor(ctx: C, config: MatrixConfig) {
     super(ctx, config, 'matrix')
@@ -221,6 +223,25 @@ export class MatrixBot<C extends Context = Context> extends Bot<C, MatrixConfig>
   private async roomAvatar(roomId: string) {
     const content = (await this.connection.stateEvent(roomId, 'm.room.avatar')) as RoomAvatarContent | undefined
     return content?.url
+  }
+
+  /** 房间成员状态缓存：消息事件里要拿 displayname，不能每条消息都拉一次 /state */
+  private memberCache = new Map<string, { at: number; members: Record<string, RoomMemberContent> }>()
+
+  /** 成员信息变了就把缓存废掉，下次消息重新拉（同一房间最多每分钟一次） */
+  invalidateMembers(roomId: string) {
+    this.memberCache.delete(roomId)
+  }
+
+  /** 取某个用户在该房间的成员事件内容；拿不到就返回 undefined，不抛错 */
+  async resolveMember(roomId: string, userId: string): Promise<RoomMemberContent | undefined> {
+    const cached = this.memberCache.get(roomId)
+    if (cached && Date.now() - cached.at < MatrixBot.MEMBER_CACHE_TTL) return cached.members[userId]
+    const members: Record<string, RoomMemberContent> = await this.connection
+      .members(roomId)
+      .catch(() => ({}))
+    this.memberCache.set(roomId, { at: Date.now(), members })
+    return members[userId]
   }
 
   async getGuild(guildId: string): Promise<Universal.Guild> {

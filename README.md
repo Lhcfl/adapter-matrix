@@ -4,7 +4,7 @@ Koishi / Satori 的 **Matrix 协议适配器**，基于 [`matrix-bot-sdk`](https
 
 用普通 bot 账号 + access token 接入，**不需要 Application Service、不需要给每个用户注册 puppet**。发出去的是真正的富消息：HTML 正文、会真 ping 人的 @、原生回复引用、编辑、删除、表态。
 
-> ⚠️ 这个仓库正在积极开发中（当前 `0.0.1`），**接口和配置项随时可能变动**，暂不承诺 semver 兼容。
+> ⚠️ 这个仓库正在积极开发中，**接口和配置项随时可能变动**，暂不承诺 semver 兼容。
 
 ## 安装
 

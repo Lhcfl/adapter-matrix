@@ -161,10 +161,12 @@ export async function decodeMessage<C extends Context>(
 
   // 即使只是被引用的消息（getMessage），也要带上发送者和时间
   message.timestamp = event.origin_server_ts
-  message.user = { id: event.sender }
+  // 调用方（session）可能已经带了 displayname，别用只有 id 的对象盖掉
+  message.user = payload?.user?.id === event.sender ? payload.user : { id: event.sender }
   if (!payload) return message
   payload.timestamp = event.origin_server_ts
-  payload.user = { id: event.sender }
+  payload.user ??= { id: event.sender }
+  message.user = payload.user
   return message
 }
 
@@ -203,6 +205,17 @@ export async function decodeSession<C extends Context>(
   session.messageId = event.event_id
   session.isDirect = bot.connection.isDirect(roomId)
   if (!session.isDirect) session.guildId = roomId
+
+  // 把发送者挂到 event.user / event.member：koishi 的 session.author / session.username
+  // 都靠这两个字段取显示名，否则会一路回落到 userId。
+  // 成员信息带缓存，同一房间每分钟最多拉一次 /state。
+  const member = await bot.resolveMember(roomId, event.sender)
+  if (member) {
+    session.event.member = decodeMember(bot, event.sender, member)
+    session.event.user = session.event.member.user
+  } else {
+    session.event.user = decodeUser(bot, event.sender)
+  }
 
   const roomName = async () => {
     const content = (await bot.connection.stateEvent(roomId, 'm.room.name')) as RoomNameContent | undefined
@@ -255,6 +268,8 @@ export async function decodeSession<C extends Context>(
     case 'm.room.member': {
       const content = event.content as RoomMemberContent
       const targetId = event.state_key!
+      // 成员信息变了，缓存作废
+      bot.invalidateMembers(roomId)
       // Satori 约定：member 事件的 userId 是目标用户，operatorId 是操作者
       session.userId = targetId
       session.operatorId = event.sender

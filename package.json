@@ -1,6 +1,6 @@
 {
   "name": "@lhcfl/adapter-matrix",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "Matrix adapter for Koishi/Satori, built on matrix-bot-sdk",
   "type": "module",
   "main": "dist/index.js",
