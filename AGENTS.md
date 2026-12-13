@@ -1,6 +1,6 @@
 # AGENTS.md — adapter-matrix
 
-`@linquebot/adapter-matrix`：用 `matrix-bot-sdk` 实现的 Koishi / Satori Matrix 适配器。
+`@lhcfl/adapter-matrix`：用 `matrix-bot-sdk` 实现的 Koishi / Satori Matrix 适配器。
 架构、映射表、MSC4391 细节都在 `README.md`，这里只记「改代码必须遵守」的东西。
 
 ## 常用命令
@@ -28,7 +28,7 @@ pnpm build            # tsc -p tsconfig.build.json → dist/（不入库）
 
 ```yaml
 allowBuilds:
-  '@linquebot/adapter-matrix@https://codeload.github.com/Lhcfl/adapter-matrix/tar.gz/<full-sha>': true
+  '@lhcfl/adapter-matrix@https://codeload.github.com/Lhcfl/adapter-matrix/tar.gz/<full-sha>': true
 ```
 
   所以**每次升级 pin，消费方要么改这个 key，要么跑 `pnpm approve-builds --all`**。这是 pnpm 10+ 的硬性要求，换不来豁免。
@@ -36,7 +36,7 @@ allowBuilds:
 发布新版本后，下游要显式升 pin：
 
 ```fish
-pnpm add @linquebot/adapter-matrix@github:Lhcfl/adapter-matrix#<新 commit>
+pnpm add @lhcfl/adapter-matrix@github:Lhcfl/adapter-matrix#<新 commit>
 pnpm approve-builds --all   # 刷新 allowBuilds 的 key
 ```
 
@@ -67,7 +67,7 @@ pnpm approve-builds --all   # 刷新 allowBuilds 的 key
 
 ## 发布与版本
 
-- `version` 是 0.1.x，还没上 npm；消费方按 commit pin
+- `version` 从 `0.0.1` 开始（0.x 不承诺兼容），npm 上同名包已发布
 - 提交风格：`fix:` / `feat:` / `docs:` + 一句话说清「为什么」，不写「改了什么文件」
 
 

@@ -1,6 +1,6 @@
 {
-  "name": "@linquebot/adapter-matrix",
-  "version": "0.1.2",
+  "name": "@lhcfl/adapter-matrix",
+  "version": "0.0.1",
   "description": "Matrix adapter for Koishi/Satori, built on matrix-bot-sdk",
   "type": "module",
   "main": "dist/index.js",
@@ -12,7 +12,8 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "src"
   ],
   "license": "MIT",
   "keywords": [
@@ -44,5 +45,15 @@
     "@satorijs/core": "^4.6.1",
     "@types/node": "^24.10.1",
     "typescript": "^7.0.2"
+  },
+  "homepage": "https://github.com/Lhcfl/adapter-matrix#readme",
+  "bugs": {
+    "url": "https://github.com/Lhcfl/adapter-matrix/issues"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

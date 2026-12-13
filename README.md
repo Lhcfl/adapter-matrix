@@ -1,36 +1,42 @@
-# @linquebot/adapter-matrix
+# @lhcfl/adapter-matrix
 
 Koishi / Satori 的 **Matrix 协议适配器**，基于 [`matrix-bot-sdk`](https://github.com/tulir/matrix-bot-sdk)。
 
 用普通 bot 账号 + access token 接入，**不需要 Application Service、不需要给每个用户注册 puppet**。发出去的是真正的富消息：HTML 正文、会真 ping 人的 @、原生回复引用、编辑、删除、表态。
 
-> ⚠️ 这个仓库正在积极开发中，**接口和配置项随时可能变动**，暂不承诺 semver 兼容。要用的话请按 commit 固定版本（见[安装](#安装)）。
+> ⚠️ 这个仓库正在积极开发中（当前 `0.0.1`），**接口和配置项随时可能变动**，暂不承诺 semver 兼容。
 
 ## 安装
 
-需要 Node ≥ 24 和 pnpm。还没有发布到 npm，从 git 按 commit 装：
+需要 Node ≥ 24 和 pnpm。
 
 ```fish
-pnpm add @linquebot/adapter-matrix@github:Lhcfl/adapter-matrix#<commit>
+pnpm add @lhcfl/adapter-matrix
 pnpm add @koishijs/core @koishijs/plugin-http
 ```
 
-`dist/` 不入库，安装时由包的 `prepare` 脚本现场构建，所以 pnpm 10+ 要求你在消费方放行它，否则报 `ERR_PNPM_GIT_DEP_PREPARE_NOT_ALLOWED`：
+想跟还没发布的代码，就从 git 按 commit 装：
+
+```fish
+pnpm add @lhcfl/adapter-matrix@github:Lhcfl/adapter-matrix#<commit>
+```
+
+git 装多一步：`dist/` 不入库，安装时由包的 `prepare` 脚本现场构建，所以 pnpm 10+ 要求你在消费方放行它，否则报 `ERR_PNPM_GIT_DEP_PREPARE_NOT_ALLOWED`：
 
 ```yaml
 # 消费方的 pnpm-workspace.yaml
 allowBuilds:
-  '@linquebot/adapter-matrix@https://codeload.github.com/Lhcfl/adapter-matrix/tar.gz/<full-sha>': true
+  '@lhcfl/adapter-matrix@https://codeload.github.com/Lhcfl/adapter-matrix/tar.gz/<full-sha>': true
 ```
 
-嫌麻烦就跑 `pnpm approve-builds --all`，它会自动写这一项（换 commit 后要重跑）。
+嫌麻烦就跑 `pnpm approve-builds --all`，它会自动写这一项（换 commit 后要重跑）。从 npm 装不需要这些。
 
 ## 30 秒跑起来
 
 ```ts
 import { Context } from '@koishijs/core'
 import { HTTP } from '@koishijs/plugin-http'
-import MatrixBot from '@linquebot/adapter-matrix'
+import MatrixBot from '@lhcfl/adapter-matrix'
 
 const ctx = new Context({ prefix: ['/'], prefixMode: 'auto' })
 
