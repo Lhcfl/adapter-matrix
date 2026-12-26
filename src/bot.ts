@@ -3,7 +3,6 @@ import { Bot, type Context } from '@satorijs/core'
 import { MatrixAdapter } from './adapter.ts'
 import { botAcceptInvite } from './bot/acceptInvite.ts'
 import { botCreateDirectChannel } from './bot/createDirectChannel.ts'
-import { botCreateMessage } from './bot/createMessage.ts'
 import { botCreateReaction } from './bot/createReaction.ts'
 import { botCreateUpload } from './bot/createUpload.ts'
 import { botDeleteMessage } from './bot/deleteMessage.ts'
@@ -57,7 +56,7 @@ export class MatrixBot<C extends Context = Context> extends Bot<C, MatrixConfig>
   }
 
   // 公开 API 由 bot/ 下各文件实现，这里只挂载；私有辅助见 internal/
-  createMessage = botCreateMessage
+
   initialize = botInitialize
   disposeMediaRoute = botDisposeMediaRoute
   isBotUser = botIsBotUser
