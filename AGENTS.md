@@ -80,6 +80,15 @@ src/
 
 依赖方向只能单向：`client` 不 import Satori/Koishi；`translation` 可以 import Satori 类型和 `client/events.ts` 的纯类型，但不 import matrix-js-sdk、不联网、不写日志；`bot.ts` / `adapter.ts` 是唯一同时认识两边的胶水层。matrix-js-sdk 类实例/原始事件不越过 `client/` 边界（用 `toRawEvent` 快照）。
 
+## client/ 只理解 Matrix 语言（硬约束）
+
+`src/client/` 的每一行代码只允许表达 Matrix 协议语义：事件/快照/状态事件/媒体 mxc/房间成员/同步/发送队列。**严禁出现任何 Satori 概念**：
+
+- 不 import `@satorijs/*`、koishi，不出现 Satori 类型/术语（`segment`、`h.Fragment`、`Universal.*`、`Session`、平台「消息」抽象）
+- 翻译层的中间产物与翻译逻辑不得落入 client：元素树的「发送计划/蓝图」不能定义或消费（如 `OutboundPlan`），「计划 → `m.room.message` content」的事件构造不得在 client 实现（sender 只发送已经构造好的 Matrix 事件）
+
+翻译（Satori 语言 → Matrix 语言）必须由 `bot/` + `translation/` 一步完成到「Matrix 事件」为止；client 只消费 Matrix 事件语言（`RoomMessageContent` 等），它负责的永远是 Matrix 域操作：事件发送、媒体上传（mxc）、队列串行、事务幂等。任何把 Satori 语义带进 client 的改动都会被拒绝。
+
 ## 渲染相关的硬约束
 
 `formatted_body` 是 HTML，客户端会折叠空白：
