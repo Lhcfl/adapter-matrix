@@ -1,6 +1,6 @@
 import type { segment } from '@satorijs/core'
 
-import type { OutboundPlan, OutboundText } from '../client/events.ts'
+import type { OutboundEvent, OutboundMedia } from '../client/events.ts'
 import { ElementsRenderer } from './elements.ts'
 
 export interface OutboundOptions {
@@ -8,8 +8,18 @@ export interface OutboundOptions {
   editOf?: string
 }
 
-/** Satori 元素树 → 自包含的 Matrix 发送计划（纯函数）。 */
-export function planMessage(elements: segment[], options: OutboundOptions = {}): OutboundPlan {
+interface RenderedText {
+  body: string
+  html?: string
+  mentions: string[]
+  mentionRoom: boolean
+}
+
+/**
+ * Satori 元素树 → 待发送的 Matrix 事件列表（纯函数）。
+ * 翻译到 m.room.message 的 content 为止；sender 只负责上传媒体（mxc）并发送。
+ */
+export function planMessage(elements: segment[], options: OutboundOptions = {}): OutboundEvent[] {
   const renderer = new ElementsRenderer()
   renderer.render(elements)
   const rendered = renderer.result()
@@ -22,17 +32,76 @@ export function planMessage(elements: segment[], options: OutboundOptions = {}):
     throw new Error('edit message requires text content')
   }
 
-  const plan: OutboundPlan = { media: rendered.media }
+  const events: OutboundEvent[] = []
   if (rendered.body.trim()) {
-    const text: OutboundText = {
+    const text: RenderedText = {
       body: rendered.body,
       ...(rendered.html ? { html: rendered.html } : {}),
       mentions: rendered.mentions,
       mentionRoom: rendered.mentionRoom,
     }
-    plan.text = text
+    if (options.editOf) {
+      events.push({ content: buildEditContent(text, options.editOf) })
+    } else {
+      events.push({ content: buildTextContent(text, replyTo) })
+    }
   }
-  if (replyTo) plan.replyTo = replyTo
-  if (options.editOf) plan.editOf = options.editOf
-  return plan
+
+  let first = !events.length
+  for (const media of rendered.media) {
+    // 回复只挂在第一条消息上（文本或第一张媒体）
+    const withReplyTo = first ? replyTo : undefined
+    events.push({ content: buildMediaBaseContent(media, withReplyTo), media })
+    first = false
+  }
+  return events
+}
+
+function mentionsContent(text: RenderedText): Record<string, unknown> | undefined {
+  if (!text.mentions.length && !text.mentionRoom) return undefined
+  const mentions: Record<string, unknown> = {}
+  if (text.mentions.length) mentions.user_ids = text.mentions
+  if (text.mentionRoom) mentions.room = true
+  return mentions
+}
+
+function buildBaseTextContent(text: RenderedText): Record<string, unknown> {
+  const content: Record<string, unknown> = {
+    msgtype: 'm.text',
+    body: text.body,
+  }
+  if (text.html) {
+    content.format = 'org.matrix.custom.html'
+    content.formatted_body = text.html
+  }
+  const mentions = mentionsContent(text)
+  if (mentions) content['m.mentions'] = mentions
+  return content
+}
+
+function withReply(content: Record<string, unknown>, replyTo?: string): Record<string, unknown> {
+  if (!replyTo) return content
+  return {
+    ...content,
+    'm.relates_to': { 'm.in_reply_to': { event_id: replyTo } },
+  }
+}
+
+function buildTextContent(text: RenderedText, replyTo?: string): Record<string, unknown> {
+  return withReply(buildBaseTextContent(text), replyTo)
+}
+
+function buildEditContent(text: RenderedText, editOf: string): Record<string, unknown> {
+  const newContent = buildBaseTextContent(text)
+  return {
+    ...newContent,
+    body: `* ${text.body}`,
+    'm.relates_to': { rel_type: 'm.replace', event_id: editOf },
+    'm.new_content': newContent,
+  }
+}
+
+/** 媒体事件的 content 骨架：sender 上传后补 url/info/body。 */
+function buildMediaBaseContent(media: OutboundMedia, replyTo?: string): Record<string, unknown> {
+  return withReply({ msgtype: media.msgtype }, replyTo)
 }

@@ -1,7 +1,7 @@
 import { type Context, MessageEncoder, type segment } from '@satorijs/core'
 
 import type { MatrixBot } from '../bot.ts'
-import type { OutboundPlan } from '../client/events.ts'
+import type { OutboundEvent } from '../client/events.ts'
 import { planMessage } from '../translation/outbound.ts'
 
 export class MatrixMessageEncoder<C extends Context = Context> extends MessageEncoder<C, MatrixBot<C>> {
@@ -14,20 +14,22 @@ export class MatrixMessageEncoder<C extends Context = Context> extends MessageEn
   async flush() {
     const elements = this.elements
     this.elements = []
-    let plan: OutboundPlan
+    let events: OutboundEvent[]
     try {
-      plan = planMessage(elements)
+      events = planMessage(elements)
     } catch (error) {
       this.errors.push(error as Error)
       return
     }
 
     try {
-      const result = await this.bot.service.sender.sendPlan(this.channelId, plan)
+      const result = await this.bot.service.sender.sendEvents(this.channelId, events)
       for (const error of result.errors) this.errors.push(error)
       const contents: string[] = []
-      if (plan.text) contents.push(plan.text.body)
-      for (const media of plan.media) contents.push(`<${media.msgtype.slice(2)}/>`)
+      for (const event of events) {
+        if (event.media) contents.push(`<${event.media.msgtype.slice(2)}/>`)
+        else contents.push(String(event.content.body ?? ''))
+      }
       result.ids.forEach((id, index) => {
         this.results.push({ id, content: contents[index] ?? '' })
       })

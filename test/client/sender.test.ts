@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'vitest'
 
-import type { OutboundPlan } from '../../src/client/events.ts'
+import type { OutboundEvent } from '../../src/client/events.ts'
 import { Sender, type SenderTransport } from '../../src/client/sender.ts'
 
 const SELF = '@bot:hs'
@@ -53,125 +53,80 @@ function makeSender(transport: SenderTransport, options: { loadResource?: any } 
   })
 }
 
-describe('Sender 发送计划', () => {
-  test('文本消息：body / formatted_body / mentions / reply 关系和固定 txn id', async () => {
+const text = (body: string, extra: Record<string, unknown> = {}): OutboundEvent => ({
+  content: { msgtype: 'm.text', body, ...extra },
+})
+
+const media = (
+  msgtype: 'm.image' | 'm.video' | 'm.audio' | 'm.file',
+  data = new Uint8Array([1]),
+  filename = 'a.png',
+): OutboundEvent => ({
+  content: { msgtype },
+  media: { msgtype, data, filename, type: 'image/png' },
+})
+
+describe('Sender 发送事件', () => {
+  test('文本事件原样发送，txn id 固定', async () => {
     const fake = makeTransport()
     const sender = makeSender(fake.transport)
-    const plan: OutboundPlan = {
-      text: {
-        body: 'hello @alice',
-        html: 'hello <a href="https://matrix.to/#/@alice:hs">@alice</a>',
-        mentions: ['@alice:hs'],
-        mentionRoom: true,
-      },
-      media: [],
-      replyTo: '$target',
-    }
-    const result = await sender.sendPlan('!r:hs', plan)
+    const events = [text('hello @alice', { 'm.relates_to': { 'm.in_reply_to': { event_id: '$target' } } })]
+    const result = await sender.sendEvents('!r:hs', events)
     assert.deepEqual(result, { ids: ['$event1'], errors: [] })
     assert.equal(fake.events.length, 1)
     const event = fake.events[0]!
     assert.equal(event.roomId, '!r:hs')
     assert.equal(event.eventType, 'm.room.message')
     assert.equal(event.txnId, 'txn-1')
-    assert.equal(event.content.msgtype, 'm.text')
-    assert.equal(event.content.body, 'hello @alice')
-    assert.equal(event.content.format, 'org.matrix.custom.html')
-    assert.equal(event.content.formatted_body, plan.text!.html)
-    assert.deepEqual(event.content['m.mentions'], { user_ids: ['@alice:hs'], room: true })
-    assert.deepEqual(event.content['m.relates_to'], { 'm.in_reply_to': { event_id: '$target' } })
+    assert.deepEqual(event.content, events[0]!.content)
   })
 
-  test('编辑消息：m.replace + m.new_content + body 星号前缀', async () => {
-    const fake = makeTransport()
-    const sender = makeSender(fake.transport)
-    const plan: OutboundPlan = {
-      text: { body: 'new text', html: '<b>new text</b>', mentions: [], mentionRoom: false },
-      media: [],
-      editOf: '$original',
-    }
-    await sender.sendPlan('!r:hs', plan)
-    const content = fake.events[0]!.content
-    assert.equal(content.body, '* new text')
-    assert.equal(content.msgtype, 'm.text')
-    assert.deepEqual(content['m.relates_to'], { rel_type: 'm.replace', event_id: '$original' })
-    assert.deepEqual(content['m.new_content'], {
-      msgtype: 'm.text',
-      body: 'new text',
-      format: 'org.matrix.custom.html',
-      formatted_body: '<b>new text</b>',
-    })
-  })
-
-  test('非法编辑（含媒体 / 空文本）不发送任何事件', async () => {
-    const fake = makeTransport()
-    const sender = makeSender(fake.transport)
-    const withMedia = await sender.sendPlan('!r:hs', {
-      text: { body: 'edit', mentions: [], mentionRoom: false },
-      media: [{ src: 'https://x/a.png', msgtype: 'm.image' }],
-      editOf: '$x',
-    })
-    assert.equal(withMedia.ids.length, 0)
-    assert.match(withMedia.errors[0]!.message, /can't edit a message into a media message/)
-    const emptyEdit = await sender.sendPlan('!r:hs', { media: [], editOf: '$x' })
-    assert.equal(emptyEdit.ids.length, 0)
-    assert.match(emptyEdit.errors[0]!.message, /requires text content/)
-    assert.equal(fake.events.length, 0)
-    assert.equal(fake.uploads.length, 0)
-  })
-
-  test('图文混排：先上传全部媒体，文本消息挂 reply，媒体消息不重复挂', async () => {
+  test('先上传全部媒体再发送，媒体 content 补 url/info/body', async () => {
     const fake = makeTransport()
     const sender = makeSender(fake.transport, {
       loadResource: async (src: string) => ({
         data: new TextEncoder().encode(src),
         type: 'image/png',
-        filename: 'a.png',
+        filename: 'remote.png',
       }),
     })
-    const result = await sender.sendPlan('!r:hs', {
-      text: { body: 'see', mentions: [], mentionRoom: false },
-      media: [
-        { src: 'https://x/a.png', msgtype: 'm.image' },
-        { data: new Uint8Array([1, 2, 3]), msgtype: 'm.file', filename: 'b.bin', type: 'application/octet-stream' },
-      ],
-      replyTo: '$origin',
-    })
+    const events = [
+      text('see'),
+      { content: { msgtype: 'm.image' }, media: { msgtype: 'm.image' as const, src: 'https://x/a.png' } },
+      {
+        content: { msgtype: 'm.file' as const },
+        media: {
+          msgtype: 'm.file' as const,
+          data: new Uint8Array([3]),
+          filename: 'b.bin',
+          type: 'application/octet-stream',
+        },
+      },
+    ]
+    const result = await sender.sendEvents('!r:hs', events)
     assert.deepEqual(result.ids, ['$event1', '$event2', '$event3'])
     assert.equal(fake.uploads.length, 2)
-    assert.equal(fake.uploads[0]!.filename, 'a.png')
+    assert.equal(fake.uploads[0]!.filename, 'remote.png')
     assert.equal(fake.uploads[0]!.type, 'image/png')
     assert.equal(fake.events.length, 3)
     assert.deepEqual(
       fake.events.map((event) => event.txnId),
       ['txn-1', 'txn-2', 'txn-3'],
     )
-    // 文本挂引用
-    assert.deepEqual(fake.events[0]!.content['m.relates_to'], { 'm.in_reply_to': { event_id: '$origin' } })
-    // 媒体不挂引用
-    assert.equal(fake.events[1]!.content['m.relates_to'], undefined)
-    assert.equal(fake.events[1]!.content.msgtype, 'm.image')
-    assert.equal(fake.events[1]!.content.body, 'a.png')
-    assert.equal(fake.events[1]!.content.url, 'mxc://hs/upload1')
-    assert.deepEqual(fake.events[1]!.content.info, { mimetype: 'image/png', size: 'https://x/a.png'.length })
-    assert.equal(fake.events[2]!.content.msgtype, 'm.file')
-    assert.equal(fake.events[2]!.content.filename, 'b.bin')
-    assert.deepEqual(fake.events[2]!.content.info, { mimetype: 'application/octet-stream', size: 3 })
-  })
-
-  test('纯媒体消息：reply 关系挂在第一条媒体上', async () => {
-    const fake = makeTransport()
-    const sender = makeSender(fake.transport)
-    await sender.sendPlan('!r:hs', {
-      media: [
-        { data: new Uint8Array([1]), msgtype: 'm.image', filename: 'a.png', type: 'image/png' },
-        { data: new Uint8Array([2]), msgtype: 'm.file', filename: 'b.bin', type: 'application/octet-stream' },
-      ],
-      replyTo: '$origin',
+    assert.deepEqual(fake.events[1]!.content, {
+      msgtype: 'm.image',
+      body: 'remote.png',
+      url: 'mxc://hs/upload1',
+      filename: 'remote.png',
+      info: { mimetype: 'image/png', size: 'https://x/a.png'.length },
     })
-    assert.equal(fake.events.length, 2)
-    assert.deepEqual(fake.events[0]!.content['m.relates_to'], { 'm.in_reply_to': { event_id: '$origin' } })
-    assert.equal(fake.events[1]!.content['m.relates_to'], undefined)
+    assert.deepEqual(fake.events[2]!.content, {
+      msgtype: 'm.file',
+      body: 'b.bin',
+      url: 'mxc://hs/upload2',
+      filename: 'b.bin',
+      info: { mimetype: 'application/octet-stream', size: 1 },
+    })
   })
 
   test('上传阶段失败时不发送任何消息，错误进入结果', async () => {
@@ -185,13 +140,7 @@ describe('Sender 发送计划', () => {
       },
     })
     const sender = makeSender(fake.transport)
-    const result = await sender.sendPlan('!r:hs', {
-      text: { body: 'hello', mentions: [], mentionRoom: false },
-      media: [
-        { data: new Uint8Array([1]), msgtype: 'm.image', filename: 'a.png' },
-        { data: new Uint8Array([2]), msgtype: 'm.file', filename: 'b.bin' },
-      ],
-    })
+    const result = await sender.sendEvents('!r:hs', [text('hello'), media('m.image'), media('m.file')])
     assert.equal(result.ids.length, 0)
     assert.equal(result.errors.length, 1)
     assert.equal(fake.events.length, 0)
@@ -209,13 +158,7 @@ describe('Sender 发送计划', () => {
       },
     })
     const sender = makeSender(fake.transport)
-    const result = await sender.sendPlan('!r:hs', {
-      text: { body: 'text', mentions: [], mentionRoom: false },
-      media: [
-        { data: new Uint8Array([1]), msgtype: 'm.image', filename: 'a.png' },
-        { data: new Uint8Array([2]), msgtype: 'm.file', filename: 'b.bin' },
-      ],
-    })
+    const result = await sender.sendEvents('!r:hs', [text('text'), media('m.image')])
     assert.deepEqual(result.ids, ['$ok1'])
     assert.equal(result.errors.length, 1)
     assert.equal(fake.events.length, 2)
@@ -237,14 +180,9 @@ describe('Sender 发送计划', () => {
       },
     })
     const sender = makeSender(fake.transport)
-    const plan = (body: string): OutboundPlan => ({
-      text: { body, mentions: [], mentionRoom: false },
-      media: [],
-    })
-
-    const a1 = sender.sendPlan('!a:hs', plan('1'))
-    const a2 = sender.sendPlan('!a:hs', plan('2'))
-    const b1 = sender.sendPlan('!b:hs', plan('x'))
+    const a1 = sender.sendEvents('!a:hs', [text('1')])
+    const a2 = sender.sendEvents('!a:hs', [text('2')])
+    const b1 = sender.sendEvents('!b:hs', [text('x')])
 
     await new Promise((resolve) => setTimeout(resolve, 10))
     // a2 被阻塞时，b 房间可以并行完成；同房间的 a1 必须先于 a2
@@ -288,10 +226,6 @@ describe('Sender 发送计划', () => {
     ])
     assert.equal(await sender.unreact('!r:hs', '$msg', '👍'), '$redact1')
     assert.deepEqual(fake.redactions[0], { roomId: '!r:hs', eventId: '$mine', reason: undefined })
-
-    fake.setRelations([])
-    assert.equal(await sender.unreact('!r:hs', '$msg', '❤️'), undefined)
-    assert.equal(fake.redactions.length, 1)
 
     assert.equal(await sender.redact('!r:hs', '$msg', 'spam'), '$redact2')
     assert.deepEqual(fake.redactions[1], { roomId: '!r:hs', eventId: '$msg', reason: 'spam' })

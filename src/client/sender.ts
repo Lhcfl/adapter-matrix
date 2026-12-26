@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 
-import type { MatrixEvent, OutboundMedia, OutboundPlan, OutboundText, SendResult } from './events.ts'
+import type { MatrixEvent, OutboundEvent, OutboundMedia, SendResult } from './events.ts'
 import type { LoggerLike } from './logger.ts'
 import { findOwnReaction } from './relations.ts'
 
@@ -28,7 +28,6 @@ export interface SenderOptions {
 
 interface UploadedMedia {
   mxc: string
-  media: OutboundMedia
   type: string
   filename?: string
   size: number
@@ -90,84 +89,40 @@ export class Sender {
     return run
   }
 
-  async sendPlan(roomId: string, plan: OutboundPlan): Promise<SendResult> {
-    if (plan.editOf && plan.media.length) {
-      return { ids: [], errors: [new Error("can't edit a message into a media message")] }
-    }
-    if (plan.editOf && !plan.text) {
-      return { ids: [], errors: [new Error('edit message requires text content')] }
-    }
-    const textTxnId = plan.text ? this.generateTxnId() : undefined
-    const mediaTxnIds = plan.media.map(() => this.generateTxnId())
-    return this.enqueue(roomId, () => this.executePlan(roomId, plan, textTxnId, mediaTxnIds))
+  async sendEvents(roomId: string, events: OutboundEvent[]): Promise<SendResult> {
+    const txnIds = events.map(() => this.generateTxnId())
+    return this.enqueue(roomId, () => this.executeEvents(roomId, events, txnIds))
   }
 
-  private async executePlan(
-    roomId: string,
-    plan: OutboundPlan,
-    textTxnId: string | undefined,
-    mediaTxnIds: string[],
-  ): Promise<SendResult> {
+  private async executeEvents(roomId: string, events: OutboundEvent[], txnIds: string[]): Promise<SendResult> {
     const ids: string[] = []
     const errors: Error[] = []
 
     const uploaded: UploadedMedia[] = []
     try {
-      for (const media of plan.media) {
-        const loaded = await this.loadAndUpload(media)
-        uploaded.push(loaded)
+      for (let index = 0; index < events.length; index++) {
+        const media = events[index]?.media
+        if (!media) continue
+        uploaded.push(await this.loadAndUpload(media))
       }
     } catch (error) {
-      errors.push(toError(error))
-      this.logger?.warn?.('media upload failed in %s: %s', roomId, toError(error).message)
+      const err = toError(error)
+      errors.push(err)
+      this.logger?.warn?.('media upload failed in %s: %s', roomId, err.message)
       return { ids, errors }
     }
 
-    if (plan.editOf && plan.text) {
+    let mediaIndex = 0
+    for (let index = 0; index < events.length; index++) {
+      const event = events[index]!
       try {
-        const id = await this.transport.sendEvent(
-          roomId,
-          'm.room.message',
-          buildEditContent(plan.text, plan.editOf),
-          textTxnId,
-        )
+        const content = event.media ? buildMediaContent(uploaded[mediaIndex++]!, event.media.msgtype) : event.content
+        const id = await this.transport.sendEvent(roomId, 'm.room.message', content, txnIds[index])
         ids.push(id)
       } catch (error) {
-        errors.push(toError(error))
-      }
-      return { ids, errors }
-    }
-
-    if (plan.text) {
-      try {
-        const id = await this.transport.sendEvent(
-          roomId,
-          'm.room.message',
-          buildTextContent(plan.text, plan.replyTo),
-          textTxnId,
-        )
-        ids.push(id)
-      } catch (error) {
-        errors.push(toError(error))
-        this.logger?.warn?.('failed to send message in %s: %s', roomId, toError(error).message)
-        return { ids, errors }
-      }
-    }
-
-    for (let index = 0; index < uploaded.length; index++) {
-      const item = uploaded[index]!
-      const replyTo = plan.text ? undefined : index === 0 ? plan.replyTo : undefined
-      try {
-        const id = await this.transport.sendEvent(
-          roomId,
-          'm.room.message',
-          buildMediaContent(item, replyTo),
-          mediaTxnIds[index],
-        )
-        ids.push(id)
-      } catch (error) {
-        errors.push(toError(error))
-        this.logger?.warn?.('failed to send media in %s: %s', roomId, toError(error).message)
+        const err = toError(error)
+        errors.push(err)
+        this.logger?.warn?.('failed to send message in %s: %s', roomId, err.message)
         break
       }
     }
@@ -190,7 +145,6 @@ export class Sender {
     const mxc = await this.transport.upload(data, resolvedType, filename)
     return {
       mxc,
-      media,
       type: resolvedType,
       ...(filename ? { filename } : {}),
       size: data.byteLength,
@@ -228,54 +182,10 @@ export class Sender {
   }
 }
 
-function mentionsContent(text: OutboundText): Record<string, unknown> | undefined {
-  if (!text.mentions.length && !text.mentionRoom) return undefined
-  const mentions: Record<string, unknown> = {}
-  if (text.mentions.length) mentions.user_ids = text.mentions
-  if (text.mentionRoom) mentions.room = true
-  return mentions
-}
-
-function buildBaseTextContent(text: OutboundText): Record<string, unknown> {
+function buildMediaContent(item: UploadedMedia, msgtype: string): Record<string, unknown> {
   const content: Record<string, unknown> = {
-    msgtype: 'm.text',
-    body: text.body,
-  }
-  if (text.html) {
-    content.format = 'org.matrix.custom.html'
-    content.formatted_body = text.html
-  }
-  const mentions = mentionsContent(text)
-  if (mentions) content['m.mentions'] = mentions
-  return content
-}
-
-function withReply(content: Record<string, unknown>, replyTo?: string): Record<string, unknown> {
-  if (!replyTo) return content
-  return {
-    ...content,
-    'm.relates_to': { 'm.in_reply_to': { event_id: replyTo } },
-  }
-}
-
-export function buildTextContent(text: OutboundText, replyTo?: string): Record<string, unknown> {
-  return withReply(buildBaseTextContent(text), replyTo)
-}
-
-export function buildEditContent(text: OutboundText, editOf: string): Record<string, unknown> {
-  const newContent = buildBaseTextContent(text)
-  return {
-    ...newContent,
-    body: `* ${text.body}`,
-    'm.relates_to': { rel_type: 'm.replace', event_id: editOf },
-    'm.new_content': newContent,
-  }
-}
-
-function buildMediaContent(item: UploadedMedia, replyTo?: string): Record<string, unknown> {
-  const content: Record<string, unknown> = {
-    msgtype: item.media.msgtype,
-    body: item.filename || item.media.msgtype,
+    msgtype,
+    body: item.filename || msgtype,
     url: item.mxc,
     ...(item.filename ? { filename: item.filename } : {}),
     info: {
@@ -283,5 +193,5 @@ function buildMediaContent(item: UploadedMedia, replyTo?: string): Record<string
       size: item.size,
     },
   }
-  return withReply(content, replyTo)
+  return content
 }

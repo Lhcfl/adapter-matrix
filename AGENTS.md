@@ -53,17 +53,18 @@ pnpm approve-builds --all   # 刷新 allowBuilds 的 key
 ```
 src/
   index.ts / config.ts / bot.ts / adapter.ts   插件入口、配置 schema、Satori 胶水
-  client/                                      「和 Matrix 打交道」——不 import Satori
-    index.ts        对外门面：生命周期、查询、操作
+  client/                                      「和 Matrix 打交道」——只懂 Matrix 语言，不 import Satori
+    index.ts        MatrixClient 门面：生命周期（create/start/close）、房间句柄入口、媒体、个人资料
+    room.ts         RoomHandle：单个房间的一切操作（消息/媒体/成员/状态/邀请/权限）
     bootstrap.ts    matrix-js-sdk 客户端创建（MemoryStore、关掉 SDK scheduler、logger）
     auth.ts         凭证校验；access token / 密码+恢复密钥登录；会话持久化与复用
     verification.ts Rust crypto 初始化、持久化 IndexedDB、恢复密钥回调、交叉签名设备签名
     sync.ts         sync 桥接：事件快照、去重、首次同步历史屏蔽、房间队列、token 持久化
-    events.ts       协议类型 + 稳定快照类型 + toRawEvent（深拷贝）+ 出站计划类型
+    events.ts       协议类型 + 稳定快照类型 + toRawEvent（深拷贝）
     rooms.ts        房间/成员/权限/空间子房间唯一缓存；并发加载合并；状态事件更新缓存
     dms.ts          m.direct 映射：读取、刷新、查找/复用/创建私聊
     relations.ts    回复/编辑/撤回/表情回应关系查找、quote 降级推断
-    sender.ts       出站队列：同房间 FIFO、固定事务 id、先上传全部媒体再发送
+    sender.ts       发送已构造好的 Matrix 事件：同房间 FIFO、固定事务 id、先上传全部媒体再发送
     media.ts        mxc 解析、上传、认证下载及旧服务器回落、代理 URL
     storage.ts      dataDir/storage.json：sync token/filter/session，权限 0600，保留未知字段
     errors.ts       可重试错误分类、429/5xx 退避
@@ -71,7 +72,7 @@ src/
   translation/                                 「两种模型互译」——纯函数，不碰 SDK/网络
     entities.ts     快照 → Satori 实体
     inbound.ts      事件 + 上下文 → 入站草稿（Session 由 Adapter 构造）
-    outbound.ts     Satori 元素 → 出站发送计划
+    outbound.ts     Satori 元素 → 已构造好的 Matrix 事件（OutboundEvent[]）
     html.ts         formatted_body HTML ↔ Satori 元素
     elements.ts     Satori 元素 → body + formatted_body（两遍渲染）
     commands.ts     MSC4391 命令描述/命令块编解码

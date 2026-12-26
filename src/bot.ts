@@ -35,7 +35,7 @@ import { botRejectInvite } from './bot/rejectInvite.ts'
 import { botRoomSnapshotOrFallback } from './bot/roomSnapshotOrFallback.ts'
 import { botTranslateRoomEvent } from './bot/translateRoomEvent.ts'
 import { botUpdateCommands } from './bot/updateCommands.ts'
-import type { MatrixService } from './client/index.ts'
+import type { MatrixClient } from './client/index.ts'
 import type { MatrixConfig } from './config.ts'
 import { MatrixConfigSchema } from './config.ts'
 
@@ -47,7 +47,7 @@ export class MatrixBot<C extends Context = Context> extends Bot<C, MatrixConfig>
   static Config = MatrixConfigSchema
   static inject = ['http']
 
-  service!: MatrixService
+  service!: MatrixClient
   // bot 唯一状态就是 service；矩阵会话状态（邀请/命令描述/媒体路由句柄）一律归 client
 
   constructor(ctx: C, config: MatrixConfig) {

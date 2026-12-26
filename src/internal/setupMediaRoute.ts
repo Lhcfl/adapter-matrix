@@ -17,5 +17,5 @@ export function setupMediaRoute<C extends Context>(bot: MatrixBot<C>): void {
       return { status: 502 }
     }
   })
-  bot.service.media.setProxyUrlBuilder((mxc) => bot.getInternalUrl('/media', { mxc }))
+  bot.service.media.setProxyUrlBuilder((mxc: string) => bot.getInternalUrl('/media', { mxc }))
 }

@@ -1,7 +1,7 @@
 import { type Context, h } from '@satorijs/core'
 
 import type { MatrixBot } from '../bot.ts'
-import { sendPlanOrThrow } from '../internal/sendPlan.ts'
+import { sendEventsOrThrow } from '../internal/sendEvents.ts'
 import { planMessage } from '../translation/outbound.ts'
 
 export async function botEditMessage<C extends Context>(
@@ -10,6 +10,6 @@ export async function botEditMessage<C extends Context>(
   messageId: string,
   content: h.Fragment,
 ) {
-  const plan = planMessage(h.normalize(content), { editOf: messageId })
-  await sendPlanOrThrow(this, plan, channelId)
+  const events = planMessage(h.normalize(content), { editOf: messageId })
+  await sendEventsOrThrow(this, channelId, events)
 }

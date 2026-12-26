@@ -9,7 +9,7 @@ import { encodeRecoveryKey } from 'matrix-js-sdk/lib/crypto-api/recovery-key.js'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
 import type { MatrixEvent } from '../../src/client/events.ts'
-import { MatrixService, type MatrixServiceOptions } from '../../src/client/index.ts'
+import { MatrixClient, type MatrixClientOptions } from '../../src/client/index.ts'
 import { buildFallbackQuote, buildQuotedMessage } from '../../src/translation/inbound.ts'
 import { planMessage } from '../../src/translation/outbound.ts'
 
@@ -74,7 +74,7 @@ describeIntegration('真实 homeserver 端到端', () => {
   const tempDirs: string[] = []
   const tempRooms = new Set<string>()
   const createdDeviceIds = new Set<string>()
-  const activeServices = new Set<MatrixService>()
+  const activeServices = new Set<MatrixClient>()
 
   async function rawFetch(
     method: string,
@@ -142,8 +142,8 @@ describeIntegration('真实 homeserver 端到端', () => {
     return dir
   }
 
-  async function createService(auth: MatrixServiceOptions['auth']): Promise<MatrixService> {
-    const service = await MatrixService.create({
+  async function createService(auth: MatrixClientOptions['auth']): Promise<MatrixClient> {
+    const service = await MatrixClient.create({
       homeserverUrl: baseUrl,
       auth,
       logger: testLogger,
@@ -166,14 +166,22 @@ describeIntegration('真实 homeserver 端到端', () => {
     return false
   }
 
+  async function getPowerLevel(service: MatrixClient, roomId: string, userId: string): Promise<number> {
+    const levels = await service.room(roomId).powerLevels()
+    return levels.users?.[userId] ?? levels.users_default ?? 0
+  }
+
   async function getMessageViaService(
-    service: MatrixService,
+    service: MatrixClient,
     roomId: string,
     eventId: string,
   ): Promise<Universal.Message> {
     const event = await service.fetchEvent(roomId, eventId)
     if (event.type !== 'm.room.message') throw new Error(`unsupported event: ${event.type}`)
-    const member = await service.getMember(roomId, event.sender).catch(() => undefined)
+    const member = await service
+      .room(roomId)
+      .member(event.sender)
+      .catch(() => undefined)
     const message = buildQuotedMessage(event, {
       mediaUrl: (mxc) => service.mediaUrl(mxc),
       ...(member ? { member } : {}),
@@ -183,7 +191,10 @@ describeIntegration('真实 homeserver 端到端', () => {
     if (content?.['m.relates_to']?.['m.in_reply_to']?.event_id) {
       const lookup = await service.lookupQuote(roomId, content)
       if (lookup?.event) {
-        const quotedMember = await service.getMember(roomId, lookup.event.sender).catch(() => undefined)
+        const quotedMember = await service
+          .room(roomId)
+          .member(lookup.event.sender)
+          .catch(() => undefined)
         message.quote =
           buildQuotedMessage(lookup.event, {
             mediaUrl: (mxc) => service.mediaUrl(mxc),
@@ -271,7 +282,7 @@ describeIntegration('真实 homeserver 端到端', () => {
 
   describe('access token 模式', () => {
     let dir: string
-    let service: MatrixService | undefined
+    let service: MatrixClient | undefined
     let roomId: string
     const sentEventIds: string[] = []
     const receivedTimelineIds = new Set<string>()
@@ -314,16 +325,16 @@ describeIntegration('真实 homeserver 端到端', () => {
     })
 
     test('房间目录：快照、成员、权限、已加入房间', async () => {
-      const snapshot = await service!.getRoomSnapshot(roomId)
+      const snapshot = await service!.room(roomId).snapshot()
       expect(snapshot.name).toBe('adapter-matrix e2e temp')
       expect(snapshot.isSpace).toBe(false)
-      expect(service!.isDirect(roomId)).toBe(false)
-      const members = await service!.getMembers(roomId)
+      expect(service!.room(roomId).isDirect()).toBe(false)
+      const members = await service!.room(roomId).members()
       expect(members.some((member) => member.userId === account!.id && member.membership === 'join')).toBe(true)
       const rawPowerLevels = await service!.client.getStateEvent(roomId, 'm.room.power_levels', '')
       const expectedLevel = rawPowerLevels.users?.[account!.id] ?? rawPowerLevels.users_default ?? 0
-      expect(await service!.getPowerLevel(roomId, account!.id)).toBe(expectedLevel)
-      expect(await service!.refreshJoinedRoomIds()).toContain(roomId)
+      expect(await getPowerLevel(service!, roomId, account!.id)).toBe(expectedLevel)
+      expect(await service!.joinedRooms()).toContain(roomId)
     })
 
     test('富文本、提及、回复引用、编辑、表情回应、撤回', async () => {
@@ -334,7 +345,7 @@ describeIntegration('真实 homeserver 端到端', () => {
         ' ',
         h('a', { href: 'https://example.org' }, ['link']),
       ])
-      const richResult = await service!.sendPlan(roomId, richPlan)
+      const richResult = await service!.sender.sendEvents(roomId, richPlan)
       expect(richResult.errors).toEqual([])
       expect(richResult.ids).toHaveLength(1)
       msg1 = richResult.ids[0]!
@@ -347,7 +358,10 @@ describeIntegration('真实 homeserver 端到端', () => {
       expect(raw1.content['m.mentions']?.user_ids).toContain(account!.id)
       expect((await getMessageViaService(service!, roomId, msg1)).content).toContain('e2e bold')
 
-      const replyResult = await service!.sendPlan(roomId, planMessage([h('quote', { id: msg1 }), 'reply text']))
+      const replyResult = await service!.sender.sendEvents(
+        roomId,
+        planMessage([h('quote', { id: msg1 }), 'reply text']),
+      )
       expect(replyResult.errors).toEqual([])
       replyId = replyResult.ids[0]!
       sentEventIds.push(replyId)
@@ -358,7 +372,10 @@ describeIntegration('真实 homeserver 端到端', () => {
       expect(gotReply.quote?.id).toBe(msg1)
       expect(gotReply.quote?.content).toContain('e2e bold')
 
-      const editResult = await service!.sendPlan(roomId, planMessage([h('i', ['edited text'])], { editOf: msg1 }))
+      const editResult = await service!.sender.sendEvents(
+        roomId,
+        planMessage([h('i', ['edited text'])], { editOf: msg1 }),
+      )
       expect(editResult.errors).toEqual([])
       editId = editResult.ids[0]!
       sentEventIds.push(editId)
@@ -367,10 +384,10 @@ describeIntegration('真实 homeserver 端到端', () => {
       expect(rawEdit.content['m.new_content']?.body).toBe('*edited text*')
       expect(rawEdit.content.body?.startsWith('* ')).toBe(true)
 
-      const reactionId = await service!.react(roomId, msg1, '👍')
+      const reactionId = await service!.sender.react(roomId, msg1, '👍')
       const relationsBefore = await service!.client.relations(roomId, msg1, 'm.annotation', 'm.reaction')
       expect(relationsBefore.events.some((event) => event.getId() === reactionId)).toBe(true)
-      await service!.unreact(roomId, msg1, '👍')
+      await service!.sender.unreact(roomId, msg1, '👍')
       const reactionRedacted = await waitFor(async () => {
         try {
           const raw = await service!.fetchEvent(roomId, reactionId)
@@ -381,11 +398,11 @@ describeIntegration('真实 homeserver 端到端', () => {
       })
       expect(reactionRedacted).toBe(true)
 
-      const extraResult = await service!.sendPlan(roomId, planMessage(['to be deleted']))
+      const extraResult = await service!.sender.sendEvents(roomId, planMessage(['to be deleted']))
       expect(extraResult.errors).toEqual([])
       extraId = extraResult.ids[0]!
       sentEventIds.push(extraId)
-      await service!.redact(roomId, extraId, 'e2e delete')
+      await service!.sender.redact(roomId, extraId, 'e2e delete')
       const extraDeleted = await waitFor(async () => {
         try {
           const raw = await service!.fetchEvent(roomId, extraId)
@@ -409,9 +426,12 @@ describeIntegration('真实 homeserver 端到端', () => {
       const downloaded = await service!.download(mxc)
       expect(Buffer.from(downloaded.data).equals(Buffer.from(png))).toBe(true)
       expect(downloaded.type.startsWith('image/png')).toBe(true)
-      const mediaResult = await service!.sendPlan(roomId, {
-        media: [{ data: png, type: 'image/png', filename: 'e2e.png', msgtype: 'm.image' }],
-      })
+      const mediaResult = await service!.sender.sendEvents(roomId, [
+        {
+          content: { msgtype: 'm.image' },
+          media: { data: png, type: 'image/png', filename: 'e2e.png', msgtype: 'm.image' },
+        },
+      ])
       expect(mediaResult.errors).toEqual([])
       mediaId = mediaResult.ids[0]!
       sentEventIds.push(mediaId)
@@ -425,7 +445,7 @@ describeIntegration('真实 homeserver 端到端', () => {
       const topic = `e2e topic ${Date.now()}`
       const response = await rawFetch('PUT', `/rooms/${encodeURIComponent(roomId)}/state/m.room.topic/`, { topic })
       expect(response.ok).toBe(true)
-      const topicUpdated = await waitFor(async () => (await service!.getRoomSnapshot(roomId)).topic === topic)
+      const _topicUpdated = await waitFor(async () => (await service!.room(roomId).snapshot()).topic === topic)
       expect(topicUpdated).toBe(true)
       expect(
         stateEvents.some((entry) => entry.roomId === roomId && entry.event.type === 'm.room.topic' && entry.live),
@@ -461,7 +481,7 @@ describeIntegration('真实 homeserver 端到端', () => {
       })
       let markerId = ''
       try {
-        const markerResult = await service!.sendPlan(roomId, planMessage([markerBody]))
+        const markerResult = await service!.sender.sendEvents(roomId, planMessage([markerBody]))
         expect(markerResult.errors).toEqual([])
         markerId = markerResult.ids[0]!
         sentEventIds.push(markerId)
@@ -498,8 +518,8 @@ describeIntegration('真实 homeserver 端到端', () => {
 
   describePassword('密码 + 恢复密钥模式', () => {
     let dir = ''
-    let auth: MatrixServiceOptions['auth'] | undefined
-    let service: MatrixService | undefined
+    let auth: MatrixClientOptions['auth'] | undefined
+    let service: MatrixClient | undefined
     let passwordDeviceId = ''
     let deviceCountAfterLogin = 0
 

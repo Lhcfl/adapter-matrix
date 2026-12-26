@@ -154,27 +154,24 @@ export interface MemberSnapshot {
   avatarUrl?: string
 }
 
-/** 出站发送计划：translation 产出，client/sender 执行。 */
-export interface OutboundText {
-  body: string
-  html?: string
-  mentions: string[]
-  mentionRoom: boolean
-}
-
+/** 待上传媒体：sender 上传（mxc）后写入事件 content；src/data 二选一。 */
 export interface OutboundMedia {
   src?: string
   data?: Uint8Array
   type?: string
   filename?: string
+  /** matrix msgtype（satori 元素 kind 的翻译在 translation 完成） */
   msgtype: 'm.image' | 'm.video' | 'm.audio' | 'm.file'
 }
 
-export interface OutboundPlan {
-  text?: OutboundText
-  media: OutboundMedia[]
-  replyTo?: string
-  editOf?: string
+/**
+ * 待发送的一条 m.room.message。
+ * content 已由 translation 构造完整（body/formatted_body/mentions/relations）；
+ * 带 media 时 sender 先上传再补 url/info 字段。
+ */
+export interface OutboundEvent {
+  content: Record<string, unknown>
+  media?: OutboundMedia
 }
 
 export interface SendResult {

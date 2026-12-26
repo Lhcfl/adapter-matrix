@@ -1,7 +1,7 @@
 import type { Context, Universal } from '@satorijs/core'
 
 import type { MatrixBot } from '../bot.ts'
-import { MatrixService } from '../client/index.ts'
+import { MatrixClient } from '../client/index.ts'
 import { setupMediaRoute } from '../internal/setupMediaRoute.ts'
 import { buildUser } from '../translation/entities.ts'
 
@@ -9,7 +9,7 @@ export async function botInitialize<C extends Context>(
   this: MatrixBot<C>,
   callback: (bot: MatrixBot<C>) => Promise<void>,
 ): Promise<void> {
-  this.service = await MatrixService.create({
+  this.service = await MatrixClient.create({
     homeserverUrl: this.config.homeserverUrl,
     auth: {
       ...(this.config.accessToken !== undefined ? { accessToken: this.config.accessToken } : {}),

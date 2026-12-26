@@ -1,4 +1,4 @@
-import { type MatrixClient, Method, Preset } from 'matrix-js-sdk'
+import { Method, Preset, type MatrixClient as SdkMatrixClient } from 'matrix-js-sdk'
 
 import { type AuthResult, authenticate, type RawAuthInput, type ResolvedAuth, resolveAuth } from './auth.ts'
 import { createSdkClient, normalizeHomeserverUrl } from './bootstrap.ts'
@@ -16,6 +16,7 @@ import {
 import type { LoggerLike } from './logger.ts'
 import { MediaService } from './media.ts'
 import { lookupQuote, type QuoteLookupResult } from './relations.ts'
+import { RoomHandle } from './room.ts'
 import { type RoomDataSource, RoomDirectory } from './rooms.ts'
 import { type ResourceLoader, Sender, type SenderTransport } from './sender.ts'
 import { Storage } from './storage.ts'
@@ -27,7 +28,7 @@ import {
   verifyPasswordDevice,
 } from './verification.ts'
 
-export interface MatrixServiceOptions {
+export interface MatrixClientOptions {
   homeserverUrl: string
   auth: RawAuthInput
   logger?: LoggerLike
@@ -74,8 +75,8 @@ function isNotFound(error: unknown): boolean {
  * Matrix 客户端门面：连接生命周期、认证、状态查询和发送操作都在这里，
  * 向上不依赖 Satori；Bot/Adapter 只调用这里和 translation。
  */
-export class MatrixService {
-  readonly client: MatrixClient
+export class MatrixClient {
+  readonly client: SdkMatrixClient
   readonly userId: string
   readonly deviceId?: string
   private readonly auth: ResolvedAuth
@@ -99,7 +100,7 @@ export class MatrixService {
   private pendingRecoveryKey?: string
 
   private constructor(init: {
-    client: MatrixClient
+    client: SdkMatrixClient
     userId: string
     deviceId?: string
     auth: ResolvedAuth
@@ -126,20 +127,20 @@ export class MatrixService {
     this.logger = init.logger
   }
 
-  static async create(options: MatrixServiceOptions): Promise<MatrixService> {
+  static async create(options: MatrixClientOptions): Promise<MatrixClient> {
     const logger = options.logger
     const homeserverUrl = normalizeHomeserverUrl(options.homeserverUrl)
     if (!homeserverUrl) throw new Error('homeserverUrl is required')
     const auth = resolveAuth(options.auth)
     const storage = new Storage(auth.dataDir, logger)
 
-    const authenticated: AuthResult<MatrixClient> = await authenticate(auth, {
+    const authenticated: AuthResult<SdkMatrixClient> = await authenticate(auth, {
       createClient: (clientOptions) =>
         createSdkClient({
           homeserverUrl,
           logger,
           ...clientOptions,
-        }) as unknown as MatrixClient,
+        }) as unknown as SdkMatrixClient,
       storage,
       logger,
       makeCryptoCallbacks: createRecoveryKeyCallbacks,
@@ -270,7 +271,7 @@ export class MatrixService {
 
     const sync = new SyncService({ client, storage, logger })
 
-    const service = new MatrixService({
+    const service = new MatrixClient({
       client,
       userId,
       ...(deviceId ? { deviceId } : {}),
@@ -391,6 +392,42 @@ export class MatrixService {
     this.sync.stop()
     await this.storage.flush()
     await this.cryptoRuntime?.flush()
+  }
+
+  /** 这个房间的一切操作入口（Matrix 语言）。 */
+  room(roomId: string): RoomHandle {
+    return new RoomHandle(this, roomId)
+  }
+
+  /** 刷新并返回已加入房间 id（从服务器拉取）。 */
+  joinedRooms(): Promise<string[]> {
+    return this.rooms.loadJoinedRoomIds()
+  }
+
+  /** 已加入的直接对话房间 id（m.direct 缓存）。 */
+  directRoomIds(): string[] {
+    return this.dms.getRoomIds()
+  }
+
+  /** 与某个用户建立/复用直接对话房间。 */
+  async createDirectRoom(userId: string): Promise<RoomHandle> {
+    const roomId = await this.dms.ensureDirectRoom(userId)
+    return this.room(roomId)
+  }
+
+  /** 媒体：上传返回 mxc。 */
+  upload(data: Uint8Array, type: string, filename?: string): Promise<string> {
+    return this.media.upload(data, type, filename)
+  }
+
+  /** 媒体：下载 mxc。 */
+  download(mxc: string) {
+    return this.media.download(mxc)
+  }
+
+  /** 媒体：mxc → 可访问 URL（可能 undefined）。 */
+  mediaUrl(mxc?: string): string | undefined {
+    return this.media.resolveUrl(mxc)
   }
 
   async getProfile(userId: string): Promise<Profile> {
@@ -563,6 +600,6 @@ export class MatrixService {
   }
 }
 
-async function clientProfile(client: MatrixClient, userId: string): Promise<Profile> {
+async function clientProfile(client: SdkMatrixClient, userId: string): Promise<Profile> {
   return (await client.getProfileInfo(userId)) as Profile
 }

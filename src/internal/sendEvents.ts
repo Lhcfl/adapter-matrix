@@ -1,14 +1,14 @@
 import type { Context } from '@satorijs/core'
 
 import type { MatrixBot } from '../bot.ts'
-import type { OutboundPlan } from '../client/events.ts'
+import type { OutboundEvent } from '../client/events.ts'
 
-export async function sendPlanOrThrow<C extends Context>(
+export async function sendEventsOrThrow<C extends Context>(
   bot: MatrixBot<C>,
-  plan: OutboundPlan,
-  channelId: string,
+  roomId: string,
+  events: OutboundEvent[],
 ): Promise<string[]> {
-  const result = await bot.service.sender.sendPlan(channelId, plan)
+  const result = await bot.service.sender.sendEvents(roomId, events)
   if (result.errors.length) {
     throw result.errors.length === 1 ? result.errors[0] : new AggregateError(result.errors)
   }

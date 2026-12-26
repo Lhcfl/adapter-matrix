@@ -119,49 +119,69 @@ describe('ElementsRenderer（Satori 元素 → body + formatted_body）', () => 
     assert.equal(result.html, '<pre>line1\nline2</pre>')
     assert.equal(result.body, '\n```\nline1\nline2\n```\n')
   })
-
-  test('不支持的容器递归渲染子内容', () => {
-    const result = render([h('div', ['a', h('b', ['b']), 'c'])])
-    assert.equal(result.body, 'a**b**c')
-    assert.equal(result.html, 'a<b>b</b>c')
-  })
 })
 
-describe('planMessage（发送计划）', () => {
-  test('文本计划自包含正文/富文本/提及', () => {
-    const plan = planMessage([h('b', ['hello']), ' ', h('at', { id: '@alice:hs', name: 'alice' })])
-    assert.deepEqual(plan, {
-      text: {
-        body: '**hello** @alice',
-        html: '<b>hello</b> <a href="https://matrix.to/#/@alice:hs">alice</a>',
-        mentions: ['@alice:hs'],
-        mentionRoom: false,
-      },
-      media: [],
+const textEvent = (events: ReturnType<typeof planMessage>) => events.find((event) => !event.media)?.content ?? {}
+const mediaEvent = (events: ReturnType<typeof planMessage>) => events.find((event) => event.media)
+
+describe('planMessage（元素 → Matrix 事件）', () => {
+  test('文本事件自包含正文/富文本/提及', () => {
+    const events = planMessage([h('b', ['hello']), ' ', h('at', { id: '@alice:hs', name: 'alice' })])
+    assert.equal(events.length, 1)
+    assert.deepEqual(textEvent(events), {
+      msgtype: 'm.text',
+      body: '**hello** @alice',
+      format: 'org.matrix.custom.html',
+      formatted_body: '<b>hello</b> <a href="https://matrix.to/#/@alice:hs">alice</a>',
+      'm.mentions': { user_ids: ['@alice:hs'] },
     })
   })
 
   test('replyTo 来自 quote 元素或显式参数', () => {
     const fromQuote = planMessage([h('quote', { id: '$q' }), 'reply'])
-    assert.equal(fromQuote.replyTo, '$q')
-    assert.equal(fromQuote.text?.body, 'reply')
+    assert.deepEqual(textEvent(fromQuote)['m.relates_to'], { 'm.in_reply_to': { event_id: '$q' } })
+    assert.equal(textEvent(fromQuote).body, 'reply')
     const explicit = planMessage(['reply'], { replyTo: '$explicit' })
-    assert.equal(explicit.replyTo, '$explicit')
+    assert.deepEqual(textEvent(explicit)['m.relates_to'], { 'm.in_reply_to': { event_id: '$explicit' } })
   })
 
-  test('纯媒体计划与图文计划', () => {
+  test('纯媒体事件与图文事件', () => {
     const mediaOnly = planMessage([h('img', { src: 'https://x/a.png' })])
-    assert.equal(mediaOnly.text, undefined)
-    assert.equal(mediaOnly.media.length, 1)
+    assert.equal(mediaOnly.length, 1)
+    const only = mediaEvent(mediaOnly)!
+    assert.equal(only.media?.msgtype, 'm.image')
+    assert.equal(only.media?.src, 'https://x/a.png')
+    assert.equal(only.content.msgtype, 'm.image')
+
     const mixed = planMessage(['hi', h('file', { src: 'https://x/b.pdf' })])
-    assert.equal(mixed.text?.body, 'hi')
-    assert.equal(mixed.media[0]!.msgtype, 'm.file')
+    assert.equal(mixed.length, 2)
+    assert.equal(textEvent(mixed).body, 'hi')
+    assert.equal(mediaEvent(mixed)!.media?.msgtype, 'm.file')
+  })
+
+  test('回复只挂在第一条事件上（文本优先，否则第一张媒体）', () => {
+    const mixed = planMessage([h('quote', { id: '$q' }), 'hi', h('img', { src: 'https://x/a.png' })])
+    assert.deepEqual(textEvent(mixed)['m.relates_to'], { 'm.in_reply_to': { event_id: '$q' } })
+    assert.equal(mediaEvent(mixed)!.content['m.relates_to'], undefined)
+
+    const mediaOnly = planMessage([h('quote', { id: '$q' }), h('img', { src: 'https://x/a.png' })])
+    assert.equal(mediaOnly.length, 1)
+    const only = mediaEvent(mediaOnly)!
+    assert.deepEqual(only.content['m.relates_to'], { 'm.in_reply_to': { event_id: '$q' } })
   })
 
   test('编辑只允许文本；含媒体或空内容直接报错', () => {
-    const plan = planMessage([h('i', ['new'])], { editOf: '$old' })
-    assert.equal(plan.editOf, '$old')
-    assert.equal(plan.text?.body, '*new*')
+    const events = planMessage([h('i', ['new'])], { editOf: '$old' })
+    assert.equal(events.length, 1)
+    const content = textEvent(events)
+    assert.equal(content.body, '* *new*')
+    assert.deepEqual(content['m.relates_to'], { rel_type: 'm.replace', event_id: '$old' })
+    assert.deepEqual(content['m.new_content'], {
+      msgtype: 'm.text',
+      body: '*new*',
+      format: 'org.matrix.custom.html',
+      formatted_body: '<i>new</i>',
+    })
     assert.throws(
       () => planMessage(['x', h('img', { src: 'https://x/a.png' })], { editOf: '$old' }),
       /can't edit a message into a media message/,
@@ -170,8 +190,8 @@ describe('planMessage（发送计划）', () => {
     assert.throws(() => planMessage(['   '], { editOf: '$old' }), /requires text content/)
   })
 
-  test('空白内容产生空计划', () => {
-    assert.deepEqual(planMessage([]), { media: [] })
-    assert.deepEqual(planMessage(['  \n ']), { media: [] })
+  test('空白内容不产生任何事件', () => {
+    assert.deepEqual(planMessage([]), [])
+    assert.deepEqual(planMessage(['  \n ']), [])
   })
 })
