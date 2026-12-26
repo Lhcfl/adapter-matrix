@@ -6,7 +6,7 @@ export async function botGetSpaceChildren<C extends Context>(
   this: MatrixBot<C>,
   roomId: string,
 ): Promise<{ roomId: string; content: Record<string, unknown> }[]> {
-  const children = await this.service.getSpaceChildren(roomId)
+  const children = await this.service.rooms.getSpaceChildren(roomId)
   return children.map((child) => ({
     roomId: child.roomId,
     content: {

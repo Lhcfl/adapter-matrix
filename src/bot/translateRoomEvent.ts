@@ -15,7 +15,7 @@ export async function botTranslateRoomEvent<C extends Context>(
     return undefined
   }
   const room = await this.roomSnapshotOrFallback(roomId)
-  const isDirect = this.service.isDirect(roomId)
+  const isDirect = this.service.dms.isDirect(roomId)
   const senderMember = await this.memberOrUndefined(roomId, event.sender)
   let targetMember: MemberSnapshot | undefined
   if (event.type === 'm.room.member' && event.state_key) {
@@ -36,7 +36,7 @@ export async function botTranslateRoomEvent<C extends Context>(
     ...(senderMember ? { senderMember } : {}),
     ...(targetMember ? { targetMember } : {}),
     isDirect,
-    mediaUrl: (mxc) => this.service.mediaUrl(mxc),
+    mediaUrl: (mxc) => this.service.media.resolveUrl(mxc),
     isBot: (userId) => this.isBotUser(userId),
     ...(quoted ? { quoted } : {}),
   })

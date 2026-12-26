@@ -8,5 +8,5 @@ export async function botCreateReaction<C extends Context>(
   messageId: string,
   emojiId: string,
 ) {
-  await this.service.react(channelId, messageId, emojiId)
+  await this.service.sender.react(channelId, messageId, emojiId)
 }

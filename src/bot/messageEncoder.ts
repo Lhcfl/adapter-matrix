@@ -23,7 +23,7 @@ export class MatrixMessageEncoder<C extends Context = Context> extends MessageEn
     }
 
     try {
-      const result = await this.bot.service.sendPlan(this.channelId, plan)
+      const result = await this.bot.service.sender.sendPlan(this.channelId, plan)
       for (const error of result.errors) this.errors.push(error)
       const contents: string[] = []
       if (plan.text) contents.push(plan.text.body)

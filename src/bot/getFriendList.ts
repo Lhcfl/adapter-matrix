@@ -9,12 +9,12 @@ export async function botGetFriendList<C extends Context>(
 ): Promise<Universal.List<Universal.Friend>> {
   const data: Universal.Friend[] = []
   const seen = new Set<string>()
-  const joined = new Set(await this.service.refreshJoinedRoomIds())
-  for (const roomId of this.service.getDirectRoomIds()) {
+  const joined = new Set(await this.service.rooms.loadJoinedRoomIds())
+  for (const roomId of this.service.dms.getRoomIds()) {
     if (!joined.has(roomId)) continue
     let members: MemberSnapshot[]
     try {
-      members = await this.service.getMembers(roomId)
+      members = await this.service.rooms.getMembers(roomId)
     } catch {
       continue
     }

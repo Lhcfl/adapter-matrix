@@ -7,5 +7,5 @@ export function botDisposeMediaRoute<C extends Context>(this: MatrixBot<C>): voi
   if (!service) return
   service.mediaRouteDispose?.()
   service.mediaRouteDispose = undefined
-  service.setMediaProxyBuilder(undefined)
+  service.media.setProxyUrlBuilder(undefined)
 }

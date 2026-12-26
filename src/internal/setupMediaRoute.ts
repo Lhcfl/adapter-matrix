@@ -9,7 +9,7 @@ export function setupMediaRoute<C extends Context>(bot: MatrixBot<C>): void {
     const mxc = query.get('mxc')
     if (!mxc?.startsWith('mxc://')) return { status: 400 }
     try {
-      const { data, type } = await bot.service.download(mxc)
+      const { data, type } = await bot.service.media.download(mxc)
       const body = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer
       return { status: 200, body, headers: new Headers({ 'content-type': type }) }
     } catch (error) {
@@ -17,5 +17,5 @@ export function setupMediaRoute<C extends Context>(bot: MatrixBot<C>): void {
       return { status: 502 }
     }
   })
-  bot.service.setMediaProxyBuilder((mxc) => bot.getInternalUrl('/media', { mxc }))
+  bot.service.media.setProxyUrlBuilder((mxc) => bot.getInternalUrl('/media', { mxc }))
 }

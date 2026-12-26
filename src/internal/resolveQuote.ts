@@ -14,7 +14,7 @@ export async function resolveQuote<C extends Context>(
   if (lookup.event) {
     const member = await bot.memberOrUndefined(roomId, lookup.event.sender)
     const quoted = buildQuotedMessage(lookup.event as RawRoomMessageEvent, {
-      mediaUrl: (mxc) => bot.service.mediaUrl(mxc),
+      mediaUrl: (mxc) => bot.service.media.resolveUrl(mxc),
       isBot: (userId) => bot.isBotUser(userId),
       ...(member ? { member } : {}),
     })

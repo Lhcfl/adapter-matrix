@@ -21,7 +21,7 @@ export async function botInitialize<C extends Context>(
     logger: this.logger,
     loadResource: async (src) => {
       if (src.startsWith('mxc://')) {
-        const { data, type } = await this.service.download(src)
+        const { data, type } = await this.service.media.download(src)
         return { data, ...(type ? { type } : {}) }
       }
       const result = await this.ctx.http.file(src)

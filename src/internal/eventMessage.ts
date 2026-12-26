@@ -13,7 +13,7 @@ export async function decodeEventMessage<C extends Context>(
   if (event.type !== 'm.room.message') return undefined
   const member = await bot.memberOrUndefined(roomId, event.sender)
   const message = buildQuotedMessage(event as RawRoomMessageEvent, {
-    mediaUrl: (mxc) => bot.service.mediaUrl(mxc),
+    mediaUrl: (mxc) => bot.service.media.resolveUrl(mxc),
     isBot: (userId) => bot.isBotUser(userId),
     ...(member ? { member } : {}),
   })

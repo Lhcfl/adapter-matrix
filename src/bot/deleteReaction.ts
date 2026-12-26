@@ -8,5 +8,5 @@ export async function botDeleteReaction<C extends Context>(
   messageId: string,
   emojiId: string,
 ) {
-  await this.service.unreact(channelId, messageId, emojiId)
+  await this.service.sender.unreact(channelId, messageId, emojiId)
 }

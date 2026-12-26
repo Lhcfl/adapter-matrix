@@ -13,13 +13,16 @@ export async function botGetGuildMemberList<C extends Context>(
   if (guildId === DM_GUILD_ID) {
     const data: Universal.GuildMember[] = []
     const seen = new Set<string>()
-    const joined = new Set(await this.service.refreshJoinedRoomIds())
-    for (const roomId of this.service.getDirectRoomIds()) {
+    const joined = new Set(await this.service.rooms.loadJoinedRoomIds())
+    for (const roomId of this.service.dms.getRoomIds()) {
       if (!joined.has(roomId)) continue
       let members: MemberSnapshot[]
       let levels = {}
       try {
-        ;[members, levels] = await Promise.all([this.service.getMembers(roomId), this.service.getPowerLevels(roomId)])
+        ;[members, levels] = await Promise.all([
+          this.service.rooms.getMembers(roomId),
+          this.service.rooms.getPowerLevels(roomId),
+        ])
       } catch {
         continue
       }
@@ -32,8 +35,8 @@ export async function botGetGuildMemberList<C extends Context>(
     return { data }
   }
   const [members, levels] = await Promise.all([
-    this.service.getMembers(guildId),
-    this.service.getPowerLevels(guildId).catch(() => ({})),
+    this.service.rooms.getMembers(guildId),
+    this.service.rooms.getPowerLevels(guildId).catch(() => ({})),
   ])
   return {
     data: members

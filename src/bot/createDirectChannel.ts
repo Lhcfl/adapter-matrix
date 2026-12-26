@@ -7,7 +7,7 @@ export async function botCreateDirectChannel<C extends Context>(
   this: MatrixBot<C>,
   userId: string,
 ): Promise<Universal.Channel> {
-  const roomId = await this.service.createDm(userId)
+  const roomId = await this.service.dms.ensureDirectRoom(userId)
   const room = await this.roomSnapshotOrFallback(roomId)
   return buildChannel({ ...room, isDirect: true }, this.entities())
 }

@@ -7,12 +7,9 @@ import { retry } from './errors.ts'
 import {
   type CommandDescriptionContent,
   type MatrixEvent,
-  type OutboundPlan,
   type Profile,
   type RawRoomMessageEvent,
   type RoomMemberContent,
-  type RoomSnapshot,
-  type SendResult,
   type SyncEventHandlers,
   toRawEvent,
 } from './events.ts'
@@ -22,7 +19,7 @@ import { lookupQuote, type QuoteLookupResult } from './relations.ts'
 import { type RoomDataSource, RoomDirectory } from './rooms.ts'
 import { type ResourceLoader, Sender, type SenderTransport } from './sender.ts'
 import { Storage } from './storage.ts'
-import { type PendingInvite, SyncService } from './sync.ts'
+import { SyncService } from './sync.ts'
 import {
   createRecoveryKeyCallbacks,
   initializeCryptoStore,
@@ -396,14 +393,6 @@ export class MatrixService {
     await this.cryptoRuntime?.flush()
   }
 
-  mediaUrl(mxc?: string): string | undefined {
-    return this.media.resolveUrl(mxc)
-  }
-
-  setMediaProxyBuilder(builder: ((mxc: string) => string) | undefined): void {
-    this.media.setProxyUrlBuilder(builder)
-  }
-
   async getProfile(userId: string): Promise<Profile> {
     try {
       return await retry('getProfile', () => clientProfile(this.client, userId), { logger: this.logger })
@@ -411,14 +400,6 @@ export class MatrixService {
       this.logger?.debug?.('failed to fetch profile of %s: %s', userId, (error as Error)?.message ?? error)
       return {}
     }
-  }
-
-  getJoinedRoomIds(): string[] {
-    return this.rooms.getJoinedRoomIds()
-  }
-
-  async refreshJoinedRoomIds(): Promise<string[]> {
-    return this.rooms.loadJoinedRoomIds()
   }
 
   async fetchEvent(roomId: string, eventId: string): Promise<RawRoomMessageEvent> {
@@ -446,22 +427,6 @@ export class MatrixService {
     }
   }
 
-  sendPlan(roomId: string, plan: OutboundPlan): Promise<SendResult> {
-    return this.sender.sendPlan(roomId, plan)
-  }
-
-  redact(roomId: string, eventId: string, reason?: string): Promise<string> {
-    return this.sender.redact(roomId, eventId, reason)
-  }
-
-  react(roomId: string, eventId: string, key: string): Promise<string> {
-    return this.sender.react(roomId, eventId, key)
-  }
-
-  unreact(roomId: string, eventId: string, key: string): Promise<string | undefined> {
-    return this.sender.unreact(roomId, eventId, key)
-  }
-
   async sendStateEvent(
     roomId: string,
     eventType: string,
@@ -474,14 +439,6 @@ export class MatrixService {
       { logger: this.logger },
     )
     return response.event_id
-  }
-
-  upload(data: Uint8Array, type: string, filename?: string): Promise<string> {
-    return this.media.upload(data, type, filename)
-  }
-
-  download(mxc: string) {
-    return this.media.download(mxc)
   }
 
   lookupQuote(roomId: string, content: RawRoomMessageEvent['content']): Promise<QuoteLookupResult | undefined> {
@@ -556,7 +513,7 @@ export class MatrixService {
     this.publishedDescriptions.set(roomId, published)
 
     // 先确认有权限写状态事件，避免每个房间都撞一次 M_FORBIDDEN
-    const levels = await this.getPowerLevels(roomId).catch(() => undefined)
+    const levels = await this.rooms.getPowerLevels(roomId).catch(() => undefined)
     if (levels) {
       const required = levels.events?.[eventType] ?? levels.state_default ?? 50
       const mine = levels.users?.[this.userId] ?? levels.users_default ?? 0
@@ -603,62 +560,6 @@ export class MatrixService {
 
   async setPowerLevel(roomId: string, userId: string, level: number): Promise<void> {
     await retry('setPowerLevel', () => this.client.setPowerLevel(roomId, userId, level), { logger: this.logger })
-  }
-
-  async refreshDirectRooms(): Promise<void> {
-    await this.dms.refresh()
-  }
-
-  isDirect(roomId: string): boolean {
-    return this.dms.isDirect(roomId)
-  }
-
-  getDirectRoomIds(): string[] {
-    return this.dms.getRoomIds()
-  }
-
-  async addDirectRoom(userId: string, roomId: string): Promise<void> {
-    await this.dms.addDirectRoom(userId, roomId)
-  }
-
-  async createDm(userId: string): Promise<string> {
-    return this.dms.ensureDirectRoom(userId)
-  }
-
-  getRoomSnapshot(roomId: string): Promise<RoomSnapshot> {
-    return this.rooms.getRoomSnapshot(roomId)
-  }
-
-  getCachedRoomSnapshot(roomId: string): RoomSnapshot | undefined {
-    return this.rooms.getCachedRoomSnapshot(roomId)
-  }
-
-  getMember(roomId: string, userId: string) {
-    return this.rooms.getMember(roomId, userId)
-  }
-
-  getMembers(roomId: string) {
-    return this.rooms.getMembers(roomId)
-  }
-
-  getPowerLevels(roomId: string) {
-    return this.rooms.getPowerLevels(roomId)
-  }
-
-  getPowerLevel(roomId: string, userId: string) {
-    return this.rooms.getPowerLevel(roomId, userId)
-  }
-
-  isSpace(roomId: string) {
-    return this.rooms.isSpace(roomId)
-  }
-
-  getSpaceChildren(roomId: string) {
-    return this.rooms.getSpaceChildren(roomId)
-  }
-
-  fetchPendingInvites(): Promise<PendingInvite[]> {
-    return this.sync.fetchPendingInvites(this.rooms.getJoinedRoomIds())
   }
 }
 

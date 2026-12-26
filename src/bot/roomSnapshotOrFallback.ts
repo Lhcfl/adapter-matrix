@@ -9,9 +9,9 @@ export async function botRoomSnapshotOrFallback<C extends Context>(
   roomId: string,
 ): Promise<RoomSnapshot> {
   try {
-    return await this.service.getRoomSnapshot(roomId)
+    return await this.service.rooms.getRoomSnapshot(roomId)
   } catch (error) {
     this.logger.debug('failed to fetch room state for %s: %s', roomId, (error as Error)?.message ?? error)
-    return emptyRoomSnapshot(roomId, this.service.isDirect(roomId))
+    return emptyRoomSnapshot(roomId, this.service.dms.isDirect(roomId))
   }
 }
