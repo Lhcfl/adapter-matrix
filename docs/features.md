@@ -77,7 +77,7 @@
 | 元素 | 渲染 |
 |---|---|
 | 文本 `/ text` | 转义后进 body 与 HTML |
-| `b` / `strong`、`i` / `em` | `<b>` / `<i>`（body 侧 markdown 风格） |
+| `b` / `strong`、`i` / `em`、`u` / `ins`、`s` / `del`、`sup`、`sub`、`code` | 保留原始标签名（body 侧仍是 markdown 风格降级） |
 | `u` / `ins`、`s` / `del`、`sup`、`sub`、`code` | 对应语义标签 |
 | `a(href)` | `<a href>`，`@room`、房间链接会转成 `matrix.to` 链接 |
 | `at(id)` | 提及：HTML 链接 + `m.mentions.user_ids` |
@@ -88,7 +88,7 @@
 | `quote` | `m.in_reply_to` 原生回复（不是拼进正文） |
 | `img` / `image`、`video`、`audio` / `record`、`file` | `m.image` / `m.video` / `m.audio` / `m.file`，先上传 `mxc` 再发送 |
 | `emoji`（或带 `data-mx-emoticon` 的 `img`） | 内联自定义表情：body `:shortcode:`，HTML `<img data-mx-emoticon src="mxc://..." alt title height="32"/>` |
-| 未知元素 | 忽略（只渲染已知语义） |
+| 任意其他 HTML 元素 | 原样透传标签与属性到 `formatted_body`（由 Matrix 客户端 sanitize）；body 只渲染子内容 |
 
 ### 4.2 入站：Matrix → Satori 元素
 

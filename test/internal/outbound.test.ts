@@ -114,6 +114,28 @@ describe('ElementsRenderer（Satori 元素 → body + formatted_body）', () => 
     assert.equal(paragraph.html, '<p>one</p><p>two</p>')
   })
 
+  test('保留任意 HTML 元素与属性，不丢失未知标签；格式别名保留原标签名', () => {
+    const result = render([
+      h('div', { class: 'box', 'data-foo': 'bar' }, [
+        h('span', { style: 'color:red' }, ['hi']),
+        h('hr'),
+        h('details', [h('summary', ['more'])]),
+      ]),
+    ])
+    assert.equal(
+      result.html,
+      '<div class="box" data-foo="bar"><span style="color:red">hi</span><hr/><details><summary>more</summary></details></div>',
+    )
+    assert.equal(
+      render([h('strong', ['a']), h('em', ['b']), h('del', ['c']), h('ins', ['d'])]).html,
+      '<strong>a</strong><em>b</em><del>c</del><ins>d</ins>',
+    )
+    assert.equal(
+      render([h('a', { href: 'https://x', title: 't', target: '_blank' }, ['x'])]).html,
+      '<a href="https://x" title="t" target="_blank">x</a>',
+    )
+  })
+
   test('<pre> 内保留字面换行，不插 <br/>', () => {
     const result = render([h('pre', ['line1\nline2'])])
     assert.equal(result.html, '<pre>line1\nline2</pre>')

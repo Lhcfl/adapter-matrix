@@ -42,6 +42,49 @@ function extractMxcUrl(value: unknown): string | undefined {
 
 type Mode = 'body' | 'html'
 
+const VOID_HTML_TAGS = new Set([
+  'area',
+  'base',
+  'br',
+  'col',
+  'embed',
+  'hr',
+  'img',
+  'input',
+  'link',
+  'meta',
+  'param',
+  'source',
+  'track',
+  'wbr',
+])
+
+const HTML_TAG_NAME = /^[a-zA-Z][a-zA-Z0-9:-]*$/
+
+function htmlAttrName(key: string): string {
+  if (key === 'className') return 'class'
+  if (key === 'htmlFor') return 'for'
+  return key.replace(/[A-Z]/g, (char) => `-${char.toLowerCase()}`)
+}
+
+function renderHtmlAttrs(attrs: Record<string, unknown> | undefined): string {
+  if (!attrs) return ''
+  let result = ''
+  for (const [rawKey, value] of Object.entries(attrs)) {
+    if (value === undefined || value === null || value === false) continue
+    const key = htmlAttrName(rawKey)
+    if (!HTML_TAG_NAME.test(key)) continue
+    if (value === true) {
+      result += ` ${key}`
+      continue
+    }
+    if (typeof value === 'string' || typeof value === 'number' || typeof value === 'bigint') {
+      result += ` ${key}="${escapeHtml(String(value))}"`
+    }
+  }
+  return result
+}
+
 function mediaTypeOf(type: string, mime?: string): OutboundMedia['msgtype'] {
   switch (type) {
     case 'img':
@@ -137,16 +180,27 @@ export class ElementsRenderer {
     this.html += this.preDepth ? escaped : escaped.replace(/\n/g, '<br/>')
   }
 
-  private format(markdown: string, tag: string, children: segment[]) {
+  private format(markdown: string, tag: string, attrs: Record<string, unknown>, children: segment[]) {
     if (this.mode === 'body') {
       this.body += markdown
       this.renderPass(children)
       this.body += markdown
     } else {
-      this.html += `<${tag}>`
+      this.html += `<${tag}${renderHtmlAttrs(attrs)}>`
       this.renderPass(children)
       this.html += `</${tag}>`
     }
+  }
+
+  private renderHtmlTag(tag: string, attrs: Record<string, unknown>, children: segment[]) {
+    if (!HTML_TAG_NAME.test(tag)) return this.renderPass(children)
+    if (VOID_HTML_TAGS.has(tag.toLowerCase())) {
+      this.html += `<${tag}${renderHtmlAttrs(attrs)}/>`
+      return
+    }
+    this.html += `<${tag}${renderHtmlAttrs(attrs)}>`
+    this.renderPass(children)
+    this.html += `</${tag}>`
   }
 
   private visitPass(element: segment) {
@@ -157,30 +211,37 @@ export class ElementsRenderer {
       case 'text':
         return this.text(attrs.content)
       case 'b':
+        return this.format('**', 'b', attrs, children)
       case 'strong':
-        return this.format('**', 'b', children)
+        return this.format('**', 'strong', attrs, children)
       case 'i':
+        return this.format('*', 'i', attrs, children)
       case 'em':
-        return this.format('*', 'i', children)
+        return this.format('*', 'em', attrs, children)
       case 'u':
+        return this.format('__', 'u', attrs, children)
       case 'ins':
-        return this.format('__', 'u', children)
+        return this.format('__', 'ins', attrs, children)
       case 's':
+        return this.format('~~', 's', attrs, children)
       case 'del':
-        return this.format('~~', 's', children)
+        return this.format('~~', 'del', attrs, children)
+      case 'strike':
+        return this.format('~~', 'strike', attrs, children)
       case 'sup':
-        return this.format('^', 'sup', children)
+        return this.format('^', 'sup', attrs, children)
       case 'sub':
-        return this.format('~', 'sub', children)
+        return this.format('~', 'sub', attrs, children)
       case 'code':
-        return this.format('`', 'code', children)
+        return this.format('`', 'code', attrs, children)
       case 'pre': {
         if (isBody) {
           this.body += '\n```\n'
           this.renderPass(children)
           this.body += '\n```\n'
         } else {
-          this.html += attrs.lang ? `<pre data-lang="${escapeHtml(attrs.lang)}">` : '<pre>'
+          const { lang, ...rest } = attrs
+          this.html += `<pre${lang ? ` data-lang="${escapeHtml(String(lang))}"` : ''}${renderHtmlAttrs(rest)}>`
           this.preDepth++
           this.renderPass(children)
           this.preDepth--
@@ -195,15 +256,13 @@ export class ElementsRenderer {
           this.renderPass(children)
           this.body += `](${href})`
         } else {
-          this.html += `<a href="${escapeHtml(href)}">`
-          this.renderPass(children)
-          this.html += '</a>'
+          this.renderHtmlTag('a', attrs, children)
         }
         return
       }
       case 'br':
         if (isBody) this.body += '\n'
-        else this.html += '<br/>'
+        else this.renderHtmlTag('br', attrs, children)
         return
       case 'p': {
         if (isBody) {
@@ -211,9 +270,7 @@ export class ElementsRenderer {
           this.renderPass(children)
           if (!this.body.endsWith('\n')) this.body += '\n'
         } else {
-          this.html += '<p>'
-          this.renderPass(children)
-          this.html += '</p>'
+          this.renderHtmlTag('p', attrs, children)
         }
         return
       }
@@ -241,6 +298,9 @@ export class ElementsRenderer {
       case 'quote':
         this.replyTo = attrs.id
         return
+      case 'template':
+      case 'message':
+        return this.renderPass(children)
       case 'emoji':
       case 'img':
       case 'image':
@@ -284,8 +344,11 @@ export class ElementsRenderer {
         }
         return
       }
-      default:
-        return this.renderPass(children)
+      default: {
+        if (isBody) return this.renderPass(children)
+        if (typeof type !== 'string') return this.renderPass(children)
+        return this.renderHtmlTag(type, attrs, children)
+      }
     }
   }
 }
