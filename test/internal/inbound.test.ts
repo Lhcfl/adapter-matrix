@@ -303,6 +303,151 @@ describe('消息解码', () => {
   })
 })
 
+describe('MSC4144 per-message profile', () => {
+  const PROFILE = 'com.beeper.per_message_profile'
+
+  test('用 per-message profile 覆盖发送者显示名与头像，保留真实 MXID', () => {
+    const draft = translateEvent(
+      ctx({
+        event: event('m.room.message', {
+          msgtype: 'm.text',
+          body: 'hello',
+          [PROFILE]: { id: 'meow', displayname: 'cat', avatar_url: 'mxc://hs/cat' },
+        }),
+      }),
+    )!
+    for (const user of [draft.user, draft.member?.user, draft.message?.user]) {
+      assert.equal(user?.id, '@alice:hs')
+      assert.equal(user?.name, 'cat')
+      assert.equal(user?.nick, 'cat')
+      assert.equal(user?.avatar, 'https://proxy/hs/cat')
+    }
+    assert.equal(draft.member?.name, 'cat')
+    assert.equal(draft.member?.nick, 'cat')
+    assert.equal(draft.member?.avatar, 'https://proxy/hs/cat')
+  })
+
+  test('按定义去除 plaintext 与 HTML fallback（含 ="" 形式）', () => {
+    const plain = translateEvent(
+      ctx({
+        event: event('m.room.message', {
+          msgtype: 'm.text',
+          body: 'cat: Hello, World!',
+          format: 'org.matrix.custom.html',
+          formatted_body: '<p><strong data-mx-profile-fallback>cat: </strong>Hello, World!</p>',
+          [PROFILE]: { id: 'meow', displayname: 'cat', has_fallback: true },
+        }),
+      }),
+    )!
+    assert.equal(plain.message?.content, 'Hello, World!')
+
+    const emptyAttr = translateEvent(
+      ctx({
+        event: event('m.room.message', {
+          msgtype: 'm.text',
+          body: 'a & b: hi',
+          format: 'org.matrix.custom.html',
+          formatted_body: '<strong data-mx-profile-fallback="">a &amp; b: </strong>hi',
+          [PROFILE]: { id: 'x', displayname: 'a & b', has_fallback: true },
+        }),
+      }),
+    )!
+    assert.equal(emptyAttr.message?.content, 'hi')
+  })
+
+  test('没有 has_fallback 或 displayname 为空时不剥 fallback；空头像清空、非 mxc 头像回退成员', () => {
+    const noFlag = translateEvent(
+      ctx({
+        event: event('m.room.message', {
+          msgtype: 'm.text',
+          body: 'cat: hi',
+          [PROFILE]: { id: 'meow', displayname: 'cat' },
+        }),
+      }),
+    )!
+    assert.equal(noFlag.message?.content, 'cat: hi')
+    assert.equal(noFlag.user?.name, 'cat')
+
+    const cleared = translateEvent(
+      ctx({
+        event: event('m.room.message', {
+          msgtype: 'm.text',
+          body: 'hi',
+          [PROFILE]: { id: 'meow', displayname: '', avatar_url: '' },
+        }),
+      }),
+    )!
+    assert.equal(cleared.user?.name, 'Alice')
+    assert.equal(cleared.user?.avatar, undefined)
+    assert.equal(cleared.member?.avatar, undefined)
+
+    const nonMxc = translateEvent(
+      ctx({
+        event: event('m.room.message', {
+          msgtype: 'm.text',
+          body: 'hi',
+          [PROFILE]: { id: 'meow', avatar_url: 'https://example.org/a.png' },
+        }),
+      }),
+    )!
+    assert.equal(nonMxc.user?.avatar, 'https://proxy/hs/avatar')
+  })
+
+  test('编辑从 m.new_content 读取 profile 并去除 fallback；stable key 未稳定前不解析', () => {
+    const draft = translateEvent(
+      ctx({
+        event: event('m.room.message', {
+          msgtype: 'm.text',
+          body: '* cat: new',
+          'm.relates_to': { rel_type: 'm.replace', event_id: '$old' },
+          'm.new_content': {
+            msgtype: 'm.text',
+            body: 'cat: new',
+            [PROFILE]: { id: 'meow', displayname: 'cat', has_fallback: true },
+          },
+        }),
+      }),
+    )!
+    assert.equal(draft.type, 'message-updated')
+    assert.equal(draft.messageId, '$old')
+    assert.equal(draft.message?.content, 'new')
+    assert.equal(draft.user?.name, 'cat')
+
+    const stable = translateEvent(
+      ctx({
+        event: event('m.room.message', {
+          msgtype: 'm.text',
+          body: 'cat: new',
+          'm.per_message_profile': { id: 'meow', displayname: 'cat', has_fallback: true },
+        }),
+      }),
+    )!
+    assert.equal(stable.message?.content, 'cat: new')
+    assert.equal(stable.user?.name, 'Alice')
+  })
+
+  test('被引用消息也应用 per-message profile 并去除 fallback', () => {
+    const quotedEvent = event(
+      'm.room.message',
+      {
+        msgtype: 'm.text',
+        body: 'cat: original',
+        [PROFILE]: { id: 'meow', displayname: 'cat', avatar_url: 'mxc://hs/cat', has_fallback: true },
+      },
+      { event_id: '$q' },
+    )
+    const quoted = buildQuotedMessage(quotedEvent as any, {
+      mediaUrl,
+      isBot,
+      member: member('@alice:hs', 'Alice'),
+    })!
+    assert.equal(quoted.content, 'original')
+    assert.equal(quoted.user?.name, 'cat')
+    assert.equal(quoted.user?.avatar, 'https://proxy/hs/cat')
+    assert.equal(quoted.user?.id, '@alice:hs')
+  })
+})
+
 describe('MSC4391 命令块', () => {
   test('命令块转成 @提及 + 命令 + 已还原参数，并保留引用', () => {
     const draft = translateEvent(

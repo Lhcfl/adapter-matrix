@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 
+import { msc4144 } from '../msc/msc4144.ts'
 import type { MatrixEvent, OutboundEvent, OutboundMedia, SendResult } from './events.ts'
 import type { LoggerLike } from './logger.ts'
 import { findOwnReaction } from './relations.ts'
@@ -121,7 +122,7 @@ export class Sender {
         if (media.length === 0) {
           content = event.content
         } else if (media.length === 1) {
-          content = buildMediaContent(uploaded[mediaIndex++]!, media[0]!.msgtype)
+          content = buildMediaContent(event.content, uploaded[mediaIndex++]!, media[0]!.msgtype)
         } else {
           content = buildGalleryContent(event.content, uploaded, mediaIndex)
           mediaIndex += media.length
@@ -191,13 +192,21 @@ export class Sender {
   }
 }
 
-function buildMediaContent(item: UploadedMedia, msgtype: string): Record<string, unknown> {
+function buildMediaContent(
+  base: Record<string, unknown>,
+  item: UploadedMedia,
+  msgtype: string,
+): Record<string, unknown> {
+  const profile = msc4144.readPerMessageProfile(base)
+  const fallback = profile?.has_fallback === true && profile.displayname ? `${profile.displayname}: ` : ''
   const content: Record<string, unknown> = {
+    ...base,
     msgtype,
-    body: item.filename || msgtype,
+    body: `${fallback}${item.filename || msgtype}`,
     url: item.mxc,
-    ...(item.filename ? { filename: item.filename } : {}),
+    ...(item.filename ? { filename: item.filename } : fallback ? { filename: msgtype } : {}),
     info: {
+      ...(base.info && typeof base.info === 'object' ? base.info : {}),
       mimetype: item.type,
       size: item.size,
     },

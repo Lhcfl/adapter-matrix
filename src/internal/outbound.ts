@@ -1,11 +1,21 @@
 import type { segment } from '@satorijs/core'
 
-import { GALLERY_MSGTYPE, type OutboundEvent, type OutboundMedia } from '../client/events.ts'
-import { ElementsRenderer } from './elements.ts'
+import {
+  GALLERY_MSGTYPE,
+  type OutboundEvent,
+  type OutboundMedia,
+  PER_MESSAGE_PROFILE,
+  type PerMessageProfile,
+} from '../client/events.ts'
+import { msc4144 } from '../msc/msc4144.ts'
+import { ElementsRenderer, escapeHtml } from './elements.ts'
 
 export interface OutboundOptions {
   replyTo?: string
   editOf?: string
+  /** MSC4144 per-message profile；兼容 perMessageProfile 写法 */
+  profile?: PerMessageProfile
+  perMessageProfile?: PerMessageProfile
 }
 
 interface RenderedText {
@@ -24,6 +34,9 @@ export function planMessage(elements: segment[], options: OutboundOptions = {}):
   renderer.render(elements)
   const rendered = renderer.result()
   const replyTo = options.replyTo ?? rendered.replyTo
+  const rawProfile = options.profile ?? options.perMessageProfile
+  const profile = rawProfile ? msc4144.normalizePerMessageProfile(rawProfile) : undefined
+  if (rawProfile && !profile) throw new Error('invalid per-message profile id')
 
   if (options.editOf && rendered.media.length) {
     throw new Error("can't edit a message into a media message")
@@ -42,9 +55,9 @@ export function planMessage(elements: segment[], options: OutboundOptions = {}):
       mentionRoom: rendered.mentionRoom,
     }
     if (options.editOf) {
-      events.push({ content: buildEditContent(text, options.editOf) })
+      events.push({ content: buildEditContent(text, options.editOf, profile) })
     } else {
-      events.push({ content: buildTextContent(text, replyTo) })
+      events.push({ content: buildTextContent(text, replyTo, profile) })
     }
   }
 
@@ -55,10 +68,13 @@ export function planMessage(elements: segment[], options: OutboundOptions = {}):
       itemtypes: rendered.media.map((media) => galleryItem(media)),
     }
     if (hasText) {
-      content.body = rendered.body.trim()
+      const fallback = Boolean(profile?.displayname)
+      content.body = fallback ? `${profile!.displayname}: ${rendered.body.trim()}` : rendered.body.trim()
       if (rendered.html) {
         content.format = 'org.matrix.custom.html'
-        content.formatted_body = rendered.html.trim()
+        content.formatted_body = fallback
+          ? `<strong data-mx-profile-fallback>${escapeHtml(profile!.displayname!)}: </strong>${rendered.html.trim()}`
+          : rendered.html.trim()
       }
       const mentions = mentionsContent({
         body: rendered.body,
@@ -66,6 +82,10 @@ export function planMessage(elements: segment[], options: OutboundOptions = {}):
         mentionRoom: rendered.mentionRoom,
       })
       if (mentions) content['m.mentions'] = mentions
+      if (profile) content[PER_MESSAGE_PROFILE] = profileContent(profile, fallback)
+    } else if (profile) {
+      // gallery 没有 caption 时没有文本 fallback；has_fallback 只在 fallback 实际存在时为 true
+      content[PER_MESSAGE_PROFILE] = profileContent(profile, false)
     }
     events.push({ content: withReply(content, replyTo), media: rendered.media })
   } else {
@@ -73,11 +93,32 @@ export function planMessage(elements: segment[], options: OutboundOptions = {}):
     for (const media of rendered.media) {
       // 回复只挂在第一条消息上（文本或第一张媒体）
       const withReplyTo = first ? replyTo : undefined
-      events.push({ content: buildMediaBaseContent(media, withReplyTo), media: [media] })
+      events.push({ content: buildMediaBaseContent(media, withReplyTo, profile), media: [media] })
       first = false
     }
   }
   return events
+}
+
+function profileContent(profile: PerMessageProfile, usedFallback: boolean): Record<string, unknown> {
+  return {
+    id: profile.id,
+    ...(profile.displayname ? { displayname: profile.displayname } : {}),
+    ...(profile.avatar_url !== undefined ? { avatar_url: profile.avatar_url } : {}),
+    ...(usedFallback && profile.displayname ? { has_fallback: true } : {}),
+  }
+}
+
+function applyTextFallback(text: RenderedText, profile: PerMessageProfile | undefined): RenderedText {
+  const displayname = profile?.displayname
+  if (!displayname) return text
+  return {
+    ...text,
+    body: `${displayname}: ${text.body}`,
+    ...(text.html
+      ? { html: `<strong data-mx-profile-fallback>${escapeHtml(displayname)}: </strong>${text.html}` }
+      : {}),
+  }
 }
 
 /** MSC4274：media → gallery itemtypes 项（sender 上传后补 url/info）。 */
@@ -97,17 +138,19 @@ function mentionsContent(text: RenderedText): Record<string, unknown> | undefine
   return mentions
 }
 
-function buildBaseTextContent(text: RenderedText): Record<string, unknown> {
+function buildBaseTextContent(text: RenderedText, profile?: PerMessageProfile): Record<string, unknown> {
+  const rendered = applyTextFallback(text, profile)
   const content: Record<string, unknown> = {
     msgtype: 'm.text',
-    body: text.body,
+    body: rendered.body,
   }
-  if (text.html) {
+  if (rendered.html) {
     content.format = 'org.matrix.custom.html'
-    content.formatted_body = text.html
+    content.formatted_body = rendered.html
   }
   const mentions = mentionsContent(text)
   if (mentions) content['m.mentions'] = mentions
+  if (profile) content[PER_MESSAGE_PROFILE] = profileContent(profile, Boolean(profile.displayname))
   return content
 }
 
@@ -119,21 +162,27 @@ function withReply(content: Record<string, unknown>, replyTo?: string): Record<s
   }
 }
 
-function buildTextContent(text: RenderedText, replyTo?: string): Record<string, unknown> {
-  return withReply(buildBaseTextContent(text), replyTo)
+function buildTextContent(text: RenderedText, replyTo?: string, profile?: PerMessageProfile): Record<string, unknown> {
+  return withReply(buildBaseTextContent(text, profile), replyTo)
 }
 
-function buildEditContent(text: RenderedText, editOf: string): Record<string, unknown> {
-  const newContent = buildBaseTextContent(text)
+function buildEditContent(text: RenderedText, editOf: string, profile?: PerMessageProfile): Record<string, unknown> {
+  const newContent = buildBaseTextContent(text, profile)
   return {
     ...newContent,
-    body: `* ${text.body}`,
+    body: `* ${String(newContent.body ?? '')}`,
     'm.relates_to': { rel_type: 'm.replace', event_id: editOf },
     'm.new_content': newContent,
   }
 }
 
 /** 媒体事件的 content 骨架：sender 上传后补 url/info/body。 */
-function buildMediaBaseContent(media: OutboundMedia, replyTo?: string): Record<string, unknown> {
-  return withReply({ msgtype: media.msgtype }, replyTo)
+function buildMediaBaseContent(
+  media: OutboundMedia,
+  replyTo?: string,
+  profile?: PerMessageProfile,
+): Record<string, unknown> {
+  const content: Record<string, unknown> = { msgtype: media.msgtype }
+  if (profile) content[PER_MESSAGE_PROFILE] = profileContent(profile, Boolean(profile.displayname))
+  return withReply(content, replyTo)
 }

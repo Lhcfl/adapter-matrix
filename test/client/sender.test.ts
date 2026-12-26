@@ -251,6 +251,32 @@ describe('Sender 发送事件', () => {
     ])
   })
 
+  test('MSC4144：媒体带 fallback profile 时 body 加前缀并保留 filename', async () => {
+    const fake = makeTransport()
+    const sender = makeSender(fake.transport)
+    const result = await sender.sendEvents('!r:hs', [
+      {
+        content: {
+          msgtype: 'm.image',
+          'com.beeper.per_message_profile': {
+            id: 'meow',
+            displayname: 'cat',
+            has_fallback: true,
+          },
+        },
+        media: [{ msgtype: 'm.image', data: new Uint8Array([1]), filename: 'a.png', type: 'image/png' }],
+      },
+    ])
+    assert.deepEqual(result.ids, ['$event1'])
+    assert.equal(fake.events[0]!.content.body, 'cat: a.png')
+    assert.equal(fake.events[0]!.content.filename, 'a.png')
+    assert.deepEqual(fake.events[0]!.content['com.beeper.per_message_profile'], {
+      id: 'meow',
+      displayname: 'cat',
+      has_fallback: true,
+    })
+  })
+
   test('reaction / 取消 reaction / redact', async () => {
     const fake = makeTransport()
     const sender = makeSender(fake.transport)

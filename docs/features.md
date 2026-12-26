@@ -40,6 +40,7 @@
 | 表情回应 | `m.annotation` ↔ `createReaction` / `deleteReaction` |
 | 媒体收发 | 图片 / 文件 / 音频 / 视频：出站先全部上传再发（部分失败保留已成功部分），入站经代理 URL |
 | 多图画廊（MSC4274） | 单条消息里内联多张媒体：一条消息 ≥2 个媒体元素时合成单个 `dm.filament.gallery`（`m.gallery` unstable）事件，`itemtypes` 数组 + 整组 caption；入站识别 unstable/stable msgtype 并展开为媒体元素 |
+| 每消息 profile（MSC4144） | `com.beeper.per_message_profile`（`m.per_message_profile` unstable）：按消息覆盖发送者显示名/头像；入站按定义去除 body / HTML fallback 并替换用户资料（不含加密头像） |
 | 消息历史 | 分页 `getMessageList`（`before`/`after`、升/降序） |
 | 上传 | `createUpload`，返回代理 URL 供下游使用 |
 
@@ -97,6 +98,7 @@
 | `m.image` / `m.video` / `m.audio` / `m.file` | `img` / `video` / `record` / `file` |
 | `m.in_reply_to` | `<quote>`（优先取被引用消息构造完整引用，取不到时降级为猜测引用的发送者） |
 | `m.replace` 编辑 | 按编辑后内容解码 |
+| `m.per_message_profile` | 覆盖发送者显示名/头像；`has_fallback` 时去除 `displayname: ` 前缀和 `data-mx-profile-fallback` 标签 |
 | 加密事件（`m.room.encrypted`） | 忽略并记日志（v1 不支持 E2EE 解密） |
 | 未知 msgtype | 忽略 |
 

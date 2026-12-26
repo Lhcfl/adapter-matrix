@@ -1,10 +1,15 @@
 import type { MatrixEvent as SdkMatrixEvent } from 'matrix-js-sdk'
 
+import { msc4144, type PerMessageProfile } from '../msc/msc4144.ts'
 import { msc4274 } from '../msc/msc4274.ts'
 
 /** MSC4274 媒体画廊 msgtype（未稳定，使用 unstable prefix）。 */
 export const GALLERY_MSGTYPE = msc4274.prefix.gallery
 export const GALLERY_STABLE_MSGTYPE = msc4274.prefixs.gallery.stable
+
+/** MSC4144 每消息 profile 字段（未稳定，使用 unstable prefix）。 */
+export const PER_MESSAGE_PROFILE = msc4144.prefix.profile
+export type { PerMessageProfile }
 
 /**
  * Matrix 侧协议类型与规范化快照。
@@ -57,6 +62,8 @@ export interface RoomMessageContent {
   'm.mentions'?: Mentions
   'm.relates_to'?: RelatesTo
   'm.new_content'?: RoomMessageContent
+  /** MSC4144 per-message profile（未稳定，只使用 unstable prefix） */
+  [PER_MESSAGE_PROFILE]?: Record<string, unknown>
 }
 
 export interface MatrixEvent<T = unknown> {

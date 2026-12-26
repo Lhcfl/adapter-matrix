@@ -237,6 +237,50 @@ describe('planMessage（元素 → Matrix 事件）', () => {
     assert.throws(() => planMessage(['   '], { editOf: '$old' }), /requires text content/)
   })
 
+  test('MSC4144：带 profile 的文本生成 body / HTML fallback 与字段', () => {
+    const events = planMessage([h('b', ['hello'])], {
+      profile: { id: 'meow', displayname: 'cat', avatar_url: 'mxc://hs/cat' },
+    })
+    assert.deepEqual(textEvent(events), {
+      msgtype: 'm.text',
+      body: 'cat: **hello**',
+      format: 'org.matrix.custom.html',
+      formatted_body: '<strong data-mx-profile-fallback>cat: </strong><b>hello</b>',
+      'com.beeper.per_message_profile': {
+        id: 'meow',
+        displayname: 'cat',
+        avatar_url: 'mxc://hs/cat',
+        has_fallback: true,
+      },
+    })
+    const noName = planMessage(['hello'], { profile: { id: 'meow' } })
+    assert.deepEqual(textEvent(noName)['com.beeper.per_message_profile'], { id: 'meow' })
+  })
+
+  test('MSC4144：编辑把 profile 放进 m.new_content；媒体带 profile 字段', () => {
+    const edit = planMessage([h('i', ['new'])], {
+      editOf: '$old',
+      profile: { id: 'meow', displayname: 'cat' },
+    })
+    const content = textEvent(edit)
+    assert.equal(content.body, '* cat: *new*')
+    assert.deepEqual((content['m.new_content'] as any)['com.beeper.per_message_profile'], {
+      id: 'meow',
+      displayname: 'cat',
+      has_fallback: true,
+    })
+    const media = mediaEvent(
+      planMessage([h('img', { src: 'https://x/a.png', filename: 'a.png' })], {
+        profile: { id: 'meow', displayname: 'cat' },
+      }),
+    )!
+    assert.deepEqual(media.content['com.beeper.per_message_profile'], {
+      id: 'meow',
+      displayname: 'cat',
+      has_fallback: true,
+    })
+  })
+
   test('空白内容不产生任何事件', () => {
     assert.deepEqual(planMessage([]), [])
     assert.deepEqual(planMessage(['  \n ']), [])

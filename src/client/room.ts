@@ -1,13 +1,16 @@
-import type {
-  MatrixEvent,
-  MemberSnapshot,
-  OutboundEvent,
-  PowerLevels,
-  RawRoomMessageEvent,
-  RoomMemberContent,
-  RoomMessageContent,
-  RoomSnapshot,
-  SpaceChildSnapshot,
+import { msc4144 } from '../msc/msc4144.ts'
+import {
+  type MatrixEvent,
+  type MemberSnapshot,
+  type OutboundEvent,
+  PER_MESSAGE_PROFILE,
+  type PerMessageProfile,
+  type PowerLevels,
+  type RawRoomMessageEvent,
+  type RoomMemberContent,
+  type RoomMessageContent,
+  type RoomSnapshot,
+  type SpaceChildSnapshot,
 } from './events.ts'
 import type { MatrixClient, MessagePage, MessageQuery } from './index.ts'
 import type { QuoteLookupResult } from './relations.ts'
@@ -22,6 +25,8 @@ export interface RoomMessageInput {
   mentions?: string[]
   mentionRoom?: boolean
   replyTo?: string
+  /** MSC4144 per-message profile；非空 displayname 会自动生成 fallback */
+  profile?: PerMessageProfile
   /** 自由扩展字段，直接并入 content（MSC 特性 / 自定义字段） */
   extra?: Record<string, unknown>
 }
@@ -34,6 +39,8 @@ export interface RoomMediaInput {
   filename?: string
   mime?: string
   replyTo?: string
+  /** MSC4144 per-message profile；媒体 fallback 由 sender 生成 */
+  profile?: PerMessageProfile
 }
 
 /**
@@ -59,7 +66,14 @@ export class RoomHandle {
   /** 发送媒体消息（先上传再发），返回事件 id。 */
   async sendMedia(input: RoomMediaInput): Promise<string> {
     const msgtype = msgtypeOf[input.kind]
-    const content = withReply({ msgtype }, input.replyTo)
+    const profile = prepareProfile(input.profile)
+    const content = withReply(
+      {
+        msgtype,
+        ...(profile ? { [PER_MESSAGE_PROFILE]: profileContent(profile, Boolean(profile.displayname)) } : {}),
+      },
+      input.replyTo,
+    )
     return this.sendOrThrow([
       {
         content,
@@ -81,7 +95,7 @@ export class RoomHandle {
     const content = buildTextContent(input)
     const edit: Record<string, unknown> = {
       ...content,
-      body: `* ${input.text}`,
+      body: `* ${String(content.body ?? input.text)}`,
       'm.relates_to': { rel_type: 'm.replace', event_id: eventId },
       'm.new_content': content,
     }
@@ -200,18 +214,57 @@ function mentionsContent(input: RoomMessageInput): Record<string, unknown> | und
   return content
 }
 
+function prepareProfile(raw: PerMessageProfile | undefined): PerMessageProfile | undefined {
+  if (!raw) return undefined
+  const profile = msc4144.normalizePerMessageProfile(raw)
+  if (!profile) throw new Error('invalid per-message profile id')
+  return profile
+}
+
+function profileContent(profile: PerMessageProfile, usedFallback: boolean): Record<string, unknown> {
+  return {
+    id: profile.id,
+    ...(profile.displayname ? { displayname: profile.displayname } : {}),
+    ...(profile.avatar_url !== undefined ? { avatar_url: profile.avatar_url } : {}),
+    ...(usedFallback && profile.displayname ? { has_fallback: true } : {}),
+  }
+}
+
+function escapeProfileHtml(text: string): string {
+  return text.replace(/[&<>"']/g, (char) => {
+    switch (char) {
+      case '&':
+        return '&amp;'
+      case '<':
+        return '&lt;'
+      case '>':
+        return '&gt;'
+      case '"':
+        return '&quot;'
+      default:
+        return '&#39;'
+    }
+  })
+}
+
 function buildTextContent(input: RoomMessageInput, replyTo?: string): Record<string, unknown> {
+  const profile = prepareProfile(input.profile)
+  const fallback = Boolean(profile?.displayname)
+  const body = fallback ? `${profile!.displayname}: ${input.text}` : input.text
   const content: Record<string, unknown> = {
     msgtype: 'm.text',
-    body: input.text,
+    body,
   }
   if (input.formattedText) {
     content.format = 'org.matrix.custom.html'
-    content.formatted_body = input.formattedText
+    content.formatted_body = fallback
+      ? `<strong data-mx-profile-fallback>${escapeProfileHtml(profile!.displayname!)}: </strong>${input.formattedText}`
+      : input.formattedText
   }
   const mentions = mentionsContent(input)
   if (mentions) content['m.mentions'] = mentions
   if (input.extra) Object.assign(content, input.extra)
+  if (profile) content[PER_MESSAGE_PROFILE] = profileContent(profile, fallback)
   return withReply(content, replyTo)
 }
 

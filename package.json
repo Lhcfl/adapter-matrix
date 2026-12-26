@@ -41,7 +41,8 @@
   "dependencies": {
     "fake-indexeddb": "^6.2.9",
     "html5parser": "^3.0.0",
-    "matrix-js-sdk": "^45.4.0"
+    "matrix-js-sdk": "^45.4.0",
+    "zod": "^4.6.7"
   },
   "peerDependencies": {
     "@satorijs/core": "^4.6.0"

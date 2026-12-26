@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, test } from 'vitest'
 import { COMMAND_BLOCK } from '../../src/internal/commands.ts'
 import { defineMSC } from '../../src/msc/index.ts'
+import { msc4144 } from '../../src/msc/msc4144.ts'
 import { msc4274 } from '../../src/msc/msc4274.ts'
 import { msc4391 } from '../../src/msc/msc4391.ts'
 
@@ -68,6 +69,38 @@ describe('MSC4391 定义', () => {
     assert.deepEqual(msc4391.parser({ [COMMAND_BLOCK]: block }), block)
     assert.equal(msc4391.parser({ 'm.bot.command': block }), undefined)
     assert.equal(msc4391.generator(block as any), block)
+  })
+})
+
+describe('msc4144', () => {
+  test('未稳定，prefix 选择 com.beeper.per_message_profile', () => {
+    assert.equal(msc4144.id, 'MSC4144')
+    assert.equal(msc4144.stable, false)
+    assert.equal(msc4144.prefix.profile, 'com.beeper.per_message_profile')
+    assert.equal(msc4144.prefixs.profile.stable, 'm.per_message_profile')
+  })
+
+  test('未稳定前只读取 unstable 字段并归一化校验', () => {
+    const profile = { id: 'meow', displayname: 'cat', avatar_url: 'mxc://hs/a', has_fallback: true }
+    assert.deepEqual(msc4144.parser({ [msc4144.prefix.profile]: profile }), profile)
+    assert.deepEqual(msc4144.readPerMessageProfile({ [msc4144.prefix.profile]: profile }), profile)
+    assert.equal(msc4144.readPerMessageProfile({ 'm.per_message_profile': profile }), undefined)
+    assert.equal(msc4144.readPerMessageProfile({ [msc4144.prefix.profile]: { displayname: 'cat' } }), undefined)
+    assert.equal(msc4144.readPerMessageProfile({ [msc4144.prefix.profile]: { id: '' } }), undefined)
+  })
+
+  test('字段限制：255 字节、无 NUL、合法 Unicode scalar；非 mxc 头像忽略', () => {
+    assert.equal(msc4144.isValidProfileString('a'.repeat(255)), true)
+    assert.equal(msc4144.isValidProfileString('a'.repeat(256)), false)
+    assert.equal(msc4144.isValidProfileString('é'.repeat(127)), true)
+    assert.equal(msc4144.isValidProfileString('é'.repeat(128)), false)
+    assert.equal(msc4144.isValidProfileString('a\0b'), false)
+    assert.equal(msc4144.isValidProfileString('\ud800'), false)
+    assert.deepEqual(
+      msc4144.normalizePerMessageProfile({ id: 'meow', displayname: 'cat', avatar_url: 'https://example.org/a.png' }),
+      { id: 'meow', displayname: 'cat' },
+    )
+    assert.deepEqual(msc4144.normalizePerMessageProfile({ id: 'meow', avatar_url: '' }), { id: 'meow', avatar_url: '' })
   })
 })
 
