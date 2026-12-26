@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, test } from 'vitest'
 
 import type { MemberSnapshot, RoomSnapshot } from '../../src/client/events.ts'
-import { buildChannel, buildDmGuild, buildGuild, buildMember, buildUser } from '../../src/translation/entities.ts'
+import { buildChannel, buildDmGuild, buildGuild, buildMember, buildUser } from '../../src/internal/entities.ts'
 
 const ctx = {
   resolveMediaUrl: (mxc?: string) => (mxc ? `proxy:${mxc}` : undefined),

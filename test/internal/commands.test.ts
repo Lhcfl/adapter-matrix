@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'vitest'
-import { msc4391 } from '../../src/msc/msc4391.ts'
 import {
   COMMAND_BLOCK,
   COMMAND_DESCRIPTION_EVENT,
@@ -9,7 +8,8 @@ import {
   mapArgumentType,
   readCommandBlock,
   renderCommandArguments,
-} from '../../src/translation/commands.ts'
+} from '../../src/internal/commands.ts'
+import { msc4391 } from '../../src/msc/msc4391.ts'
 
 describe('MSC4391 命令描述', () => {
   test('常量用 unstable prefix', () => {

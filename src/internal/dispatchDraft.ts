@@ -2,7 +2,7 @@ import { type Context, h, type Universal } from '@satorijs/core'
 
 import type { MatrixAdapter } from '../adapter.ts'
 import type { MatrixEvent } from '../client/events.ts'
-import type { InboundDraft } from '../translation/inbound.ts'
+import type { InboundDraft } from '../internal/inbound.ts'
 
 export function dispatchDraft<C extends Context>(
   adapter: MatrixAdapter<C>,

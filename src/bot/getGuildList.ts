@@ -1,7 +1,7 @@
 import type { Context, Universal } from '@satorijs/core'
 
 import type { MatrixBot } from '../bot.ts'
-import { buildDmGuild, buildGuild } from '../translation/entities.ts'
+import { buildDmGuild, buildGuild } from '../internal/entities.ts'
 
 export async function botGetGuildList<C extends Context>(this: MatrixBot<C>): Promise<Universal.List<Universal.Guild>> {
   const joined = await this.service.rooms.loadJoinedRoomIds()

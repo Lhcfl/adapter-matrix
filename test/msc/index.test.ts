@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'vitest'
-
+import { COMMAND_BLOCK } from '../../src/internal/commands.ts'
 import { defineMSC } from '../../src/msc/index.ts'
 import { msc4391 } from '../../src/msc/msc4391.ts'
-import { COMMAND_BLOCK } from '../../src/translation/commands.ts'
 
 describe('defineMSC', () => {
   test('stable=true 时 prefix 选择 stable key', () => {

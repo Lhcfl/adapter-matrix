@@ -69,17 +69,13 @@ src/
     storage.ts      dataDir/storage.json：sync token/filter/session，权限 0600，保留未知字段
     errors.ts       可重试错误分类、429/5xx 退避
     logger.ts       SDK logger 适配 + 根 logger 降噪
-  translation/                                 「两种模型互译」——纯函数，不碰 SDK/网络
-    entities.ts     快照 → Satori 实体
-    inbound.ts      事件 + 上下文 → 入站草稿（Session 由 Adapter 构造）
-    outbound.ts     Satori 元素 → 已构造好的 Matrix 事件（OutboundEvent[]）
-    html.ts         formatted_body HTML ↔ Satori 元素
-    elements.ts     Satori 元素 → body + formatted_body（两遍渲染）
-    commands.ts     MSC4391 命令描述/命令块编解码
-    constants.ts    平台/特殊 ID/HTML 格式常量
+  internal/                                     bot/adapter 的私有实现：翻译 + 辅助（不碰网络/日志，纯逻辑）
+    翻译：inbound.ts / outbound.ts / entities.ts / html.ts / elements.ts / commands.ts / constants.ts
+      含「两种模型互译」的全部内容：快照↔Satori 实体、元素↔已构造好的 Matrix 事件、formatted_body↔元素、MSC4391 编解码
+    辅助：eventMessage.ts / resolveQuote.ts / sendEvents.ts / dispatchDraft.ts / handle*.ts / setupMediaRoute.ts
 ```
 
-依赖方向只能单向：`client` 不 import Satori/Koishi；`translation` 可以 import Satori 类型和 `client/events.ts` 的纯类型，但不 import matrix-js-sdk、不联网、不写日志；`bot.ts` / `adapter.ts` 是唯一同时认识两边的胶水层。matrix-js-sdk 类实例/原始事件不越过 `client/` 边界（用 `toRawEvent` 快照）。
+依赖方向只能单向：`client` 不 import Satori/Koishi；`internal/` 的翻译部分可以 import Satori 类型和 `client/events.ts` 的纯类型，但不 import matrix-js-sdk、不联网、不读缓存、不写日志副作用；`bot.ts` / `adapter.ts` 是唯一同时认识两边的胶水层。matrix-js-sdk 类实例/原始事件不越过 `client/` 边界（用 `toRawEvent` 快照）。
 
 ## client/ 只理解 Matrix 语言（硬约束）
 

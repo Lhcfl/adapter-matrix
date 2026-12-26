@@ -2,8 +2,8 @@ import type { Context, Universal } from '@satorijs/core'
 
 import type { MatrixBot } from '../bot.ts'
 import type { MatrixEvent, MemberSnapshot, RoomMessageContent } from '../client/events.ts'
+import { type InboundDraft, translateEvent } from '../internal/inbound.ts'
 import { resolveQuote } from '../internal/resolveQuote.ts'
-import { type InboundDraft, translateEvent } from '../translation/inbound.ts'
 
 export async function botTranslateRoomEvent<C extends Context>(
   this: MatrixBot<C>,

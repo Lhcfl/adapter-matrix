@@ -10,8 +10,8 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
 import type { MatrixEvent } from '../../src/client/events.ts'
 import { MatrixClient, type MatrixClientOptions } from '../../src/client/index.ts'
-import { buildFallbackQuote, buildQuotedMessage } from '../../src/translation/inbound.ts'
-import { planMessage } from '../../src/translation/outbound.ts'
+import { buildFallbackQuote, buildQuotedMessage } from '../../src/internal/inbound.ts'
+import { planMessage } from '../../src/internal/outbound.ts'
 
 interface TestAccount {
   id: string

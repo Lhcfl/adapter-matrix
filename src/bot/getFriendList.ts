@@ -2,7 +2,7 @@ import type { Context, Universal } from '@satorijs/core'
 
 import type { MatrixBot } from '../bot.ts'
 import type { MemberSnapshot } from '../client/events.ts'
-import { buildUser } from '../translation/entities.ts'
+import { buildUser } from '../internal/entities.ts'
 
 export async function botGetFriendList<C extends Context>(
   this: MatrixBot<C>,

@@ -1,4 +1,4 @@
-import type { BotCommandBlock, CommandDescriptionContent } from '../translation/commands.ts'
+import type { BotCommandBlock, CommandDescriptionContent } from '../internal/commands.ts'
 import { defineMSC } from './index.ts'
 
 export const msc4391 = defineMSC({

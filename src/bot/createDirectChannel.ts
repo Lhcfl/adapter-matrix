@@ -1,7 +1,7 @@
 import type { Context, Universal } from '@satorijs/core'
 
 import type { MatrixBot } from '../bot.ts'
-import { buildChannel } from '../translation/entities.ts'
+import { buildChannel } from '../internal/entities.ts'
 
 export async function botCreateDirectChannel<C extends Context>(
   this: MatrixBot<C>,

@@ -2,7 +2,7 @@ import type { Context, Universal } from '@satorijs/core'
 
 import type { MatrixBot } from '../bot.ts'
 import type { RawRoomMessageEvent, RoomMessageContent } from '../client/events.ts'
-import { buildFallbackQuote, buildQuotedMessage } from '../translation/inbound.ts'
+import { buildFallbackQuote, buildQuotedMessage } from '../internal/inbound.ts'
 
 export async function resolveQuote<C extends Context>(
   bot: MatrixBot<C>,

@@ -2,8 +2,8 @@ import type { Context, Universal } from '@satorijs/core'
 
 import type { MatrixBot } from '../bot.ts'
 import { MatrixClient } from '../client/index.ts'
+import { buildUser } from '../internal/entities.ts'
 import { setupMediaRoute } from '../internal/setupMediaRoute.ts'
-import { buildUser } from '../translation/entities.ts'
 
 export async function botInitialize<C extends Context>(
   this: MatrixBot<C>,

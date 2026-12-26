@@ -1,7 +1,7 @@
 import type { Context, Universal } from '@satorijs/core'
 
 import type { MatrixBot } from '../bot.ts'
-import { type CommandDescriptionContent, commandStateKey, encodeCommandDescription } from '../translation/commands.ts'
+import { type CommandDescriptionContent, commandStateKey, encodeCommandDescription } from '../internal/commands.ts'
 
 /** koishi / satori 在有指令变化时调用，把描述发布到所有已加入房间 */
 export async function botUpdateCommands<C extends Context>(this: MatrixBot<C>, commands: Universal.Command[]) {

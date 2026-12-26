@@ -38,7 +38,7 @@ export interface RoomMediaInput {
 
 /**
  * 房间句柄：对单个房间的一切 Matrix 操作入口。
- * 只表达 Matrix 语言；Satori 语义的翻译由 bot/ + translation/ 负责。
+ * 只表达 Matrix 语言；Satori 语义的翻译由 bot/ + internal/ 负责。
  */
 export class RoomHandle {
   constructor(

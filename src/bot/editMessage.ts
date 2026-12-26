@@ -1,8 +1,8 @@
 import { type Context, h } from '@satorijs/core'
 
 import type { MatrixBot } from '../bot.ts'
+import { planMessage } from '../internal/outbound.ts'
 import { sendEventsOrThrow } from '../internal/sendEvents.ts'
-import { planMessage } from '../translation/outbound.ts'
 
 export async function botEditMessage<C extends Context>(
   this: MatrixBot<C>,

@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import { describe, test } from 'vitest'
 
 import type { MatrixEvent, MemberSnapshot, RoomSnapshot } from '../../src/client/events.ts'
-import { COMMAND_BLOCK } from '../../src/translation/commands.ts'
-import { DM_GUILD_ID } from '../../src/translation/constants.ts'
+import { COMMAND_BLOCK } from '../../src/internal/commands.ts'
+import { DM_GUILD_ID } from '../../src/internal/constants.ts'
 import {
   buildFallbackQuote,
   buildQuotedMessage,
@@ -11,7 +11,7 @@ import {
   translateEvent,
   translateInvite,
   translateMyMembership,
-} from '../../src/translation/inbound.ts'
+} from '../../src/internal/inbound.ts'
 
 const SELF = '@bot:hs'
 const ROOM = '!room:hs'

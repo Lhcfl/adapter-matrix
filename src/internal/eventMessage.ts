@@ -1,7 +1,7 @@
 import type { Context, Universal } from '@satorijs/core'
 import type { MatrixBot } from '../bot'
 import type { MatrixEvent, RawRoomMessageEvent, RoomMessageContent } from '../client/events'
-import { buildQuotedMessage } from '../translation/inbound'
+import { buildQuotedMessage } from '../internal/inbound'
 import { resolveQuote } from './resolveQuote'
 
 export async function decodeEventMessage<C extends Context>(

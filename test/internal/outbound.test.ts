@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import { h } from '@satorijs/core'
 import { describe, test } from 'vitest'
 
-import { ElementsRenderer } from '../../src/translation/elements.ts'
-import { planMessage } from '../../src/translation/outbound.ts'
+import { ElementsRenderer } from '../../src/internal/elements.ts'
+import { planMessage } from '../../src/internal/outbound.ts'
 
 function render(elements: any[]) {
   const renderer = new ElementsRenderer()

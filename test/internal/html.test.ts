@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'vitest'
 
-import { decodeEntities, parseFormattedBody } from '../../src/translation/html.ts'
+import { decodeEntities, parseFormattedBody } from '../../src/internal/html.ts'
 
 const resolveMediaUrl = (mxc: string) => mxc.replace('mxc://', 'https://hs/_matrix/media/v3/download/')
 const options = { resolveMediaUrl }

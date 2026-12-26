@@ -219,7 +219,7 @@ export function toRawEvent(sdkEvent: SdkMatrixEvent, roomId?: string): MatrixEve
   } as MatrixEvent<any>
 }
 
-/** MSC4391 命令参数类型（纯协议类型，见 translation/commands.ts 的映射逻辑） */
+/** MSC4391 命令参数类型（纯协议类型，见 internal/commands.ts 的映射逻辑） */
 export type PrimitiveType =
   'string' | 'integer' | 'boolean' | 'user_id' | 'server_name' | 'room_alias' | 'room_id' | 'event_id'
 

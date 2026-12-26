@@ -2,7 +2,7 @@ import type { Context } from '@satorijs/core'
 
 import type { MatrixAdapter } from '../adapter.ts'
 import type { MatrixEvent, RoomMemberContent } from '../client/events.ts'
-import { translateInvite } from '../translation/inbound.ts'
+import { translateInvite } from '../internal/inbound.ts'
 import { dispatchDraft } from './dispatchDraft.ts'
 
 export async function handleInvite<C extends Context>(

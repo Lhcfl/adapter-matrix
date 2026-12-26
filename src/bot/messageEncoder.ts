@@ -2,7 +2,7 @@ import { type Context, MessageEncoder, type segment } from '@satorijs/core'
 
 import type { MatrixBot } from '../bot.ts'
 import type { OutboundEvent } from '../client/events.ts'
-import { planMessage } from '../translation/outbound.ts'
+import { planMessage } from '../internal/outbound.ts'
 
 export class MatrixMessageEncoder<C extends Context = Context> extends MessageEncoder<C, MatrixBot<C>> {
   private elements: segment[] = []

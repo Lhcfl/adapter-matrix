@@ -2,7 +2,7 @@ import type { Context } from '@satorijs/core'
 
 import type { MatrixAdapter } from '../adapter.ts'
 import type { MyMembershipPayload } from '../client/events.ts'
-import { translateMyMembership } from '../translation/inbound.ts'
+import { translateMyMembership } from '../internal/inbound.ts'
 import { dispatchDraft } from './dispatchDraft.ts'
 
 export async function handleMyMembership<C extends Context>(

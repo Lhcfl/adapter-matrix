@@ -1,8 +1,8 @@
 import type { Context, Universal } from '@satorijs/core'
 
 import type { MatrixBot } from '../bot.ts'
-import { DM_GUILD_ID } from '../translation/constants.ts'
-import { buildChannel } from '../translation/entities.ts'
+import { DM_GUILD_ID } from '../internal/constants.ts'
+import { buildChannel } from '../internal/entities.ts'
 
 export async function botGetChannelList<C extends Context>(
   this: MatrixBot<C>,
