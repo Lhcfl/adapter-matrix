@@ -223,12 +223,13 @@ function buildMediaContent(
   item: UploadedMedia,
   msgtype: string,
 ): Record<string, unknown> {
+  const caption = typeof base.body === 'string' && base.body.length > 0 ? base.body : undefined
   const profile = msc4144.readPerMessageProfile(base)
-  const fallback = profile?.has_fallback === true && profile.displayname ? `${profile.displayname}: ` : ''
+  const fallback = !caption && profile?.has_fallback === true && profile.displayname ? `${profile.displayname}: ` : ''
   const content: Record<string, unknown> = {
     ...base,
     msgtype,
-    body: `${fallback}${item.filename || msgtype}`,
+    body: caption ?? `${fallback}${item.filename || msgtype}`,
     url: item.mxc,
     ...(item.filename ? { filename: item.filename } : fallback ? { filename: msgtype } : {}),
     info: {

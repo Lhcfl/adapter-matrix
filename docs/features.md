@@ -39,7 +39,7 @@
 | 删除 / 撤回 | redaction；表情回应删除同理 |
 | 表情回应 | `m.annotation` ↔ `createReaction` / `deleteReaction` |
 | 媒体收发 | 图片 / 文件 / 音频 / 视频：出站先全部上传再发（部分失败保留已成功部分），入站经代理 URL |
-| 多图画廊（MSC4274） | 单条消息里内联多张媒体：一条消息 ≥2 个媒体元素时合成单个 `dm.filament.gallery`（`m.gallery` unstable）事件，`itemtypes` 数组 + 整组 caption；入站识别 unstable/stable msgtype 并展开为媒体元素 |
+| 多图画廊（MSC4274） | 多张媒体合成单个 `dm.filament.gallery`（`m.gallery` unstable）事件，`itemtypes` 数组 + 整组 caption；单张媒体即使带文本也发普通 `m.image`/`m.video`/`m.audio`/`m.file` 事件，文本作为 `body`/`formatted_body` caption，`filename` 保留；入站识别 unstable/stable msgtype 并展开为媒体元素 |
 | 每消息 profile（MSC4144） | `com.beeper.per_message_profile`（`m.per_message_profile` unstable）：按消息覆盖发送者显示名/头像；入站按定义去除 body / HTML fallback 并替换用户资料（不含加密头像） |
 | 图片包与自定义表情（MSC2545） | 已稳定：`m.room.image_pack` 状态事件与 `m.image_pack.rooms` 账号数据缓存；内联自定义表情 `<img data-mx-emoticon>` ↔ `<emoji>`；`m.sticker` 收发 |
 | 消息历史 | 分页 `getMessageList`（`before`/`after`、升/降序） |

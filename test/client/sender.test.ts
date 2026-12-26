@@ -251,6 +251,32 @@ describe('Sender 发送事件', () => {
     ])
   })
 
+  test('单张媒体带文本 caption 时保留 body/formatted_body 与 filename', async () => {
+    const fake = makeTransport()
+    const sender = makeSender(fake.transport)
+    const result = await sender.sendEvents('!r:hs', [
+      {
+        content: {
+          msgtype: 'm.image',
+          body: '**caption**',
+          format: 'org.matrix.custom.html',
+          formatted_body: '<b>caption</b>',
+        },
+        media: [{ msgtype: 'm.image', data: new Uint8Array([1]), filename: 'a.png', type: 'image/png' }],
+      },
+    ])
+    assert.deepEqual(result.ids, ['$event1'])
+    assert.deepEqual(fake.events[0]!.content, {
+      msgtype: 'm.image',
+      body: '**caption**',
+      format: 'org.matrix.custom.html',
+      formatted_body: '<b>caption</b>',
+      url: 'mxc://hs/upload1',
+      filename: 'a.png',
+      info: { mimetype: 'image/png', size: 1 },
+    })
+  })
+
   test('MSC2545：m.sticker 事件上传媒体后发送 m.sticker content', async () => {
     const fake = makeTransport()
     const sender = makeSender(fake.transport)

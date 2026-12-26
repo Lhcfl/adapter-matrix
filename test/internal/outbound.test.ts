@@ -153,16 +153,24 @@ describe('planMessage（元素 → Matrix 事件）', () => {
     assert.equal(only.media?.[0]?.src, 'https://x/a.png')
     assert.equal(only.content.msgtype, 'm.image')
 
-    const mixed = planMessage(['hi', h('file', { src: 'https://x/b.pdf' })])
-    assert.equal(mixed.length, 2)
-    assert.equal(textEvent(mixed).body, 'hi')
-    assert.equal(mediaEvent(mixed)!.media?.[0]?.msgtype, 'm.file')
+    const mixed = planMessage([h('b', ['hi']), h('file', { src: 'https://x/b.pdf' })])
+    assert.equal(mixed.length, 1)
+    const media = mixed[0]!
+    assert.equal(media.content.msgtype, 'm.file')
+    assert.equal(media.content.body, '**hi**')
+    assert.equal(media.content.format, 'org.matrix.custom.html')
+    assert.equal(media.content.formatted_body, '<b>hi</b>')
+    assert.equal(media.content.itemtypes, undefined)
+    assert.equal(media.media?.length, 1)
+    assert.equal(media.media?.[0]?.msgtype, 'm.file')
   })
 
-  test('回复只挂在第一条事件上（文本优先，否则第一张媒体）', () => {
+  test('图文/纯媒体回复都挂在单个事件上', () => {
     const mixed = planMessage([h('quote', { id: '$q' }), 'hi', h('img', { src: 'https://x/a.png' })])
-    assert.deepEqual(textEvent(mixed)['m.relates_to'], { 'm.in_reply_to': { event_id: '$q' } })
-    assert.equal(mediaEvent(mixed)!.content['m.relates_to'], undefined)
+    assert.equal(mixed.length, 1)
+    assert.equal(mixed[0]!.content.msgtype, 'm.image')
+    assert.deepEqual(mixed[0]!.content['m.relates_to'], { 'm.in_reply_to': { event_id: '$q' } })
+    assert.equal(mixed[0]!.content.body, 'hi')
 
     const mediaOnly = planMessage([h('quote', { id: '$q' }), h('img', { src: 'https://x/a.png' })])
     assert.equal(mediaOnly.length, 1)

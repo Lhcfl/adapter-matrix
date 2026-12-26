@@ -47,7 +47,7 @@ export function planMessage(elements: segment[], options: OutboundOptions = {}):
 
   const events: OutboundEvent[] = []
   const hasText = rendered.body.trim().length > 0
-  if (hasText && rendered.media.length < 2) {
+  if (hasText && rendered.media.length === 0) {
     const text: RenderedText = {
       body: rendered.body,
       ...(rendered.html ? { html: rendered.html } : {}),
@@ -88,14 +88,18 @@ export function planMessage(elements: segment[], options: OutboundOptions = {}):
       content[PER_MESSAGE_PROFILE] = profileContent(profile, false)
     }
     events.push({ content: withReply(content, replyTo), media: rendered.media })
-  } else {
-    let first = !events.length
-    for (const media of rendered.media) {
-      // 回复只挂在第一条消息上（文本或第一张媒体）
-      const withReplyTo = first ? replyTo : undefined
-      events.push({ content: buildMediaBaseContent(media, withReplyTo, profile), media: [media] })
-      first = false
-    }
+  } else if (rendered.media.length === 1) {
+    const media = rendered.media[0]!
+    // 单张媒体可以自己携带任意文本 caption（body / formatted_body），不需要拆成多条事件。
+    const content = hasText
+      ? buildMediaCaptionContent(media, replyTo, profile, {
+          body: rendered.body,
+          ...(rendered.html ? { html: rendered.html } : {}),
+          mentions: rendered.mentions,
+          mentionRoom: rendered.mentionRoom,
+        })
+      : buildMediaBaseContent(media, replyTo, profile)
+    events.push({ content, media: [media] })
   }
   return events
 }
@@ -174,6 +178,28 @@ function buildEditContent(text: RenderedText, editOf: string, profile?: PerMessa
     'm.relates_to': { rel_type: 'm.replace', event_id: editOf },
     'm.new_content': newContent,
   }
+}
+
+/** 单张媒体带文本 caption：body / formatted_body 由媒体事件自己携带。 */
+function buildMediaCaptionContent(
+  media: OutboundMedia,
+  replyTo: string | undefined,
+  profile: PerMessageProfile | undefined,
+  text: RenderedText,
+): Record<string, unknown> {
+  const rendered = applyTextFallback(text, profile)
+  const content: Record<string, unknown> = {
+    msgtype: media.msgtype,
+    body: rendered.body,
+  }
+  if (rendered.html) {
+    content.format = 'org.matrix.custom.html'
+    content.formatted_body = rendered.html
+  }
+  const mentions = mentionsContent(text)
+  if (mentions) content['m.mentions'] = mentions
+  if (profile) content[PER_MESSAGE_PROFILE] = profileContent(profile, Boolean(profile.displayname))
+  return withReply(content, replyTo)
 }
 
 /** 媒体事件的 content 骨架：sender 上传后补 url/info/body。 */
