@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, test } from 'vitest'
 import { COMMAND_BLOCK } from '../../src/internal/commands.ts'
 import { defineMSC } from '../../src/msc/index.ts'
+import { msc2545 } from '../../src/msc/msc2545.ts'
 import { msc4144 } from '../../src/msc/msc4144.ts'
 import { msc4274 } from '../../src/msc/msc4274.ts'
 import { msc4391 } from '../../src/msc/msc4391.ts'
@@ -101,6 +102,52 @@ describe('msc4144', () => {
       { id: 'meow', displayname: 'cat' },
     )
     assert.deepEqual(msc4144.normalizePerMessageProfile({ id: 'meow', avatar_url: '' }), { id: 'meow', avatar_url: '' })
+  })
+})
+
+describe('msc2545', () => {
+  test('已稳定，prefix 选择 stable 标识符', () => {
+    assert.equal(msc2545.id, 'MSC2545')
+    assert.equal(msc2545.stable, true)
+    assert.equal(msc2545.prefix.image_pack, 'm.room.image_pack')
+    assert.equal(msc2545.prefix.image_pack_rooms, 'm.image_pack.rooms')
+    assert.equal(msc2545.prefixs.image_pack.unstable, 'im.ponies.room_emotes')
+  })
+
+  test('shortcode 语法与长度限制', () => {
+    assert.equal(msc2545.isValidShortcode('cat_luvs_u'), true)
+    assert.equal(msc2545.isValidShortcode('A-b_09'), true)
+    assert.equal(msc2545.isValidShortcode(''), false)
+    assert.equal(msc2545.isValidShortcode('a:b'), false)
+    assert.equal(msc2545.isValidShortcode('a/b'), false)
+    assert.equal(msc2545.isValidShortcode('a b'), false)
+    assert.equal(msc2545.isValidShortcode('a'.repeat(100)), true)
+    assert.equal(msc2545.isValidShortcode('a'.repeat(101)), false)
+  })
+
+  test('解析 m.room.image_pack content：保留有效图片、跳过无效项、校验 pack', () => {
+    const parsed = msc2545.normalizeImagePack({
+      images: {
+        cat: { url: 'mxc://hs/cat', body: 'a cat', info: { mimetype: 'image/png', w: 128, h: 128 } },
+        bad: { url: 'https://example.org/bad' },
+        missing: { body: 'x' },
+      },
+      pack: { display_name: 'Cats', avatar_url: 'mxc://hs/pack', usage: ['emoticon', 'bogus'], attribution: 'me' },
+    })
+    assert.deepEqual(parsed, {
+      images: { cat: { url: 'mxc://hs/cat', body: 'a cat', info: { mimetype: 'image/png', w: 128, h: 128 } } },
+      pack: { display_name: 'Cats', avatar_url: 'mxc://hs/pack', usage: ['emoticon'], attribution: 'me' },
+    })
+    assert.equal(msc2545.normalizeImagePack({ images: 'nope' }), undefined)
+    assert.deepEqual(msc2545.parser({ images: {} }), { images: {} })
+  })
+
+  test('解析 m.image_pack.rooms 账号数据', () => {
+    assert.deepEqual(
+      msc2545.normalizeImagePackRooms({ rooms: { '!room:hs': { '': {}, pack: { foo: 1 }, bad: [] } } }),
+      { rooms: { '!room:hs': { '': {}, pack: { foo: 1 } } } },
+    )
+    assert.equal(msc2545.normalizeImagePackRooms({ rooms: [] }), undefined)
   })
 })
 

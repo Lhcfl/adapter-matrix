@@ -119,6 +119,7 @@ plugins:
 | 设备验证（密码模式） | ✅ | 用恢复密钥恢复交叉签名并给当前设备签名；access token 模式不改变 token 所属设备的验证状态 |
 | 房间内结构化命令（MSC4391） | 🧪 | 未稳定提案，默认关闭；发布的是状态事件，需要 bot 在该房间有 `state_default`（通常 50）以上权限 |
 | 每消息 profile（MSC4144） | 🧪 | 支持 `com.beeper.per_message_profile` 收发与 fallback 去除；不包含端到端加密头像 |
+| 图片包 / 自定义表情 / sticker（MSC2545） | ✅ | 已稳定：读取缓存 `m.room.image_pack` 与 `m.image_pack.rooms`，支持内联自定义表情收发、`m.sticker` 收发与图片包优先级查询 |
 | 端到端加密聊天（E2EE） | ❌ | 不处理加密聊天消息（`m.room.encrypted` 忽略并打日志）；crypto 栈只用于密码登录的设备验证 |
 | thread（`m.thread`） | ❌ | 只处理 `m.in_reply_to`，thread 内消息按普通房间消息处理 |
 | typing / 已读回执 / presence | ❌ | v1 不做 |

@@ -1,11 +1,12 @@
 import { Method, Preset, type MatrixClient as SdkMatrixClient } from 'matrix-js-sdk'
-
+import type { ImagePackImage, ImagePackRoomsContent, RoomImagePack } from '../msc/msc2545.ts'
 import { type AuthResult, authenticate, type RawAuthInput, type ResolvedAuth, resolveAuth } from './auth.ts'
 import { createSdkClient, normalizeHomeserverUrl } from './bootstrap.ts'
 import { DirectMessages, type DirectTransport } from './dms.ts'
 import { retry } from './errors.ts'
 import {
   type CommandDescriptionContent,
+  IMAGE_PACK_ROOMS,
   type MatrixEvent,
   type Profile,
   type RawRoomMessageEvent,
@@ -13,6 +14,7 @@ import {
   type SyncEventHandlers,
   toRawEvent,
 } from './events.ts'
+import { ImagePackRooms, type ImagePackRoomsTransport } from './imagePackRooms.ts'
 import type { LoggerLike } from './logger.ts'
 import { MediaService } from './media.ts'
 import { lookupQuote, type QuoteLookupResult } from './relations.ts'
@@ -83,6 +85,7 @@ export class MatrixClient {
   readonly storage: Storage
   readonly rooms: RoomDirectory
   readonly dms: DirectMessages
+  readonly imagePackRooms: ImagePackRooms
   readonly media: MediaService
   readonly sender: Sender
   readonly sync: SyncService
@@ -107,6 +110,7 @@ export class MatrixClient {
     storage: Storage
     rooms: RoomDirectory
     dms: DirectMessages
+    imagePackRooms: ImagePackRooms
     media: MediaService
     sender: Sender
     sync: SyncService
@@ -120,6 +124,7 @@ export class MatrixClient {
     this.storage = init.storage
     this.rooms = init.rooms
     this.dms = init.dms
+    this.imagePackRooms = init.imagePackRooms
     this.media = init.media
     this.sender = init.sender
     this.sync = init.sync
@@ -236,6 +241,39 @@ export class MatrixClient {
     }
     dms = new DirectMessages(userId, directTransport, logger)
 
+    const imagePackRoomsTransport: ImagePackRoomsTransport = {
+      loadContent: async (targetUserId) => {
+        try {
+          return await retry(
+            'imagePackRooms',
+            () =>
+              (client.http as any).authedRequest(
+                Method.Get,
+                `/user/${encodeURIComponent(targetUserId)}/account_data/${IMAGE_PACK_ROOMS}`,
+              ),
+            { logger },
+          )
+        } catch (error) {
+          if (isNotFound(error)) return {}
+          throw error
+        }
+      },
+      saveContent: async (targetUserId, content: ImagePackRoomsContent) => {
+        await retry(
+          'setImagePackRooms',
+          () =>
+            (client.http as any).authedRequest(
+              Method.Put,
+              `/user/${encodeURIComponent(targetUserId)}/account_data/${IMAGE_PACK_ROOMS}`,
+              undefined,
+              content,
+            ),
+          { logger },
+        )
+      },
+    }
+    const imagePackRooms = new ImagePackRooms(userId, imagePackRoomsTransport, logger)
+
     const media = new MediaService(client as any, { logger })
 
     const senderTransport: SenderTransport = {
@@ -279,6 +317,7 @@ export class MatrixClient {
       storage,
       rooms,
       dms,
+      imagePackRooms,
       media,
       sender,
       sync,
@@ -295,7 +334,7 @@ export class MatrixClient {
   }
 
   private async startInternal(): Promise<void> {
-    await this.dms.load()
+    await Promise.all([this.dms.load(), this.imagePackRooms.load()])
     await this.rooms.loadJoinedRoomIds()
     const initialJoined = this.rooms.getJoinedRoomIds()
 
@@ -334,6 +373,7 @@ export class MatrixClient {
       },
       onAccountData: (type, content) => {
         if (type === 'm.direct') this.dms.update(content)
+        if (type === IMAGE_PACK_ROOMS) this.imagePackRooms.update(content)
         this.handlers.onAccountData?.(type, content)
       },
       onSync: (state, nextSyncToken) => this.handlers.onSync?.(state, nextSyncToken),
@@ -413,6 +453,87 @@ export class MatrixClient {
   async createDirectRoom(userId: string): Promise<RoomHandle> {
     const roomId = await this.dms.ensureDirectRoom(userId)
     return this.room(roomId)
+  }
+
+  /**
+   * MSC2545：按规范优先级返回当前房间可用的图片包：
+   * 1. 账号数据 m.image_pack.rooms 里全局启用的房间包
+   * 2. 当前房间自己的 m.room.image_pack 包
+   */
+  async getImagePacks(roomId: string): Promise<RoomImagePack[]> {
+    const result: RoomImagePack[] = []
+    const seen = new Set<string>()
+    for (const packRoomId of this.imagePackRooms.getRoomIds()) {
+      for (const stateKey of this.imagePackRooms.getStateKeys(packRoomId)) {
+        const key = `${packRoomId}\0${stateKey}`
+        if (seen.has(key)) continue
+        try {
+          const content = await this.rooms.getImagePack(packRoomId, stateKey)
+          if (!content) continue
+          seen.add(key)
+          result.push({ roomId: packRoomId, stateKey, content })
+        } catch (error) {
+          this.logger?.debug?.(
+            'failed to load image pack %s/%s: %s',
+            packRoomId,
+            stateKey,
+            (error as Error)?.message ?? error,
+          )
+        }
+      }
+    }
+    const addRoomPacks = async (targetRoomId: string) => {
+      for (const pack of await this.rooms.getImagePacks(targetRoomId)) {
+        const key = `${pack.roomId}\0${pack.stateKey}`
+        if (seen.has(key)) continue
+        seen.add(key)
+        result.push(pack)
+      }
+    }
+    await addRoomPacks(roomId)
+
+    // 3. canonical space 层级里的图片包（递归，限制层级并防环；用户需要也在该空间里）
+    const visitedSpaces = new Set<string>([roomId])
+    let frontier = [roomId]
+    for (let depth = 0; depth < 10 && frontier.length; depth++) {
+      const next: string[] = []
+      for (const current of frontier) {
+        let snapshot: Awaited<ReturnType<RoomDirectory['getRoomSnapshot']>>
+        try {
+          snapshot = await this.rooms.getRoomSnapshot(current)
+        } catch {
+          continue
+        }
+        for (const parentId of snapshot.canonicalParents ?? []) {
+          if (visitedSpaces.has(parentId) || !this.rooms.hasJoined(parentId)) continue
+          visitedSpaces.add(parentId)
+          next.push(parentId)
+          try {
+            await addRoomPacks(parentId)
+          } catch (error) {
+            this.logger?.debug?.(
+              'failed to load image packs of canonical space %s: %s',
+              parentId,
+              (error as Error)?.message ?? error,
+            )
+          }
+        }
+      }
+      frontier = next
+    }
+    return result
+  }
+
+  /** 在当前可用图片包里按 shortcode 找图片。 */
+  async findImagePackImage(
+    roomId: string,
+    shortcode: string,
+  ): Promise<{ pack: RoomImagePack; image: ImagePackImage } | undefined> {
+    for (const pack of await this.getImagePacks(roomId)) {
+      const image = pack.content.images[shortcode]
+      if (image) return { pack, image }
+    }
+    return undefined
   }
 
   /** 媒体：上传返回 mxc。 */

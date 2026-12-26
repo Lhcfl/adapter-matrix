@@ -1,3 +1,4 @@
+import { type ImagePackContent, msc2545, type RoomImagePack } from '../msc/msc2545.ts'
 import type {
   MatrixEvent,
   MemberSnapshot,
@@ -22,6 +23,8 @@ interface RoomEntry {
   snapshot: RoomSnapshot
   members: Map<string, MemberSnapshot>
   spaceChildren: Map<string, SpaceChildSnapshot>
+  imagePacks: Map<string, ImagePackContent>
+  canonicalParents: Set<string>
   loaded: boolean
 }
 
@@ -36,6 +39,8 @@ export function emptyRoomSnapshot(roomId: string, isDirect = false): RoomSnapsho
     isSpace: false,
     isDirect,
     spaceChildren: [],
+    imagePacks: [],
+    canonicalParents: [],
     powerLevels: {},
     encryptionEnabled: false,
   }
@@ -134,6 +139,8 @@ export class RoomDirectory {
       snapshot: emptyRoomSnapshot(roomId, false),
       members: new Map(),
       spaceChildren: new Map(),
+      imagePacks: new Map(),
+      canonicalParents: new Set(),
       loaded: true,
     }
     for (const event of events) applyEventToEntry(entry, event)
@@ -201,12 +208,28 @@ export class RoomDirectory {
     const entry = await this.ensureLoaded(roomId)
     return entry.snapshot.spaceChildren
   }
+
+  /** MSC2545：房间里的所有 m.room.image_pack 状态事件。 */
+  async getImagePacks(roomId: string): Promise<RoomImagePack[]> {
+    const entry = await this.ensureLoaded(roomId)
+    return entry.snapshot.imagePacks ?? []
+  }
+
+  /** MSC2545：按 state_key 取某个图片包。 */
+  async getImagePack(roomId: string, stateKey: string): Promise<ImagePackContent | undefined> {
+    const entry = await this.ensureLoaded(roomId)
+    return entry.imagePacks.get(stateKey)
+  }
 }
 
 function buildSnapshot(entry: RoomEntry): RoomSnapshot {
   return {
     ...entry.snapshot,
     spaceChildren: sortSpaceChildren(entry.spaceChildren),
+    imagePacks: [...entry.imagePacks.entries()]
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([stateKey, content]) => ({ roomId: entry.snapshot.id, stateKey, content })),
+    canonicalParents: [...entry.canonicalParents].sort(),
     powerLevels: entry.snapshot.powerLevels,
   }
 }
@@ -247,6 +270,21 @@ function applyEventToEntry(entry: RoomEntry, event: MatrixEvent<any>): void {
       if (!userId) break
       const content = (event.content ?? {}) as RoomMemberContent
       if (content.membership) entry.members.set(userId, memberFromContent(userId, content))
+      break
+    }
+    case msc2545.prefix.image_pack: {
+      const stateKey = event.state_key ?? ''
+      const content = msc2545.normalizeImagePack(event.content)
+      if (!content) entry.imagePacks.delete(stateKey)
+      else entry.imagePacks.set(stateKey, content)
+      break
+    }
+    case 'm.space.parent': {
+      const parentId = event.state_key
+      if (!parentId) break
+      const content = (event.content ?? {}) as { canonical?: unknown }
+      if (content.canonical === true) entry.canonicalParents.add(parentId)
+      else entry.canonicalParents.delete(parentId)
       break
     }
     case 'm.space.child': {

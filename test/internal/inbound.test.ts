@@ -303,6 +303,23 @@ describe('消息解码', () => {
   })
 })
 
+describe('MSC2545 自定义表情与 sticker', () => {
+  test('m.sticker 事件解码为图片消息；自己发的丢弃', () => {
+    const sticker = translateEvent(
+      ctx({
+        event: event('m.sticker', {
+          body: 'a cat',
+          url: 'mxc://hs/sticker',
+          info: { mimetype: 'image/png', size: 42, w: 512, h: 512 },
+        }),
+      }),
+    )!
+    assert.equal(sticker.type, 'message')
+    assert.equal(sticker.message?.content, '<img src="https://proxy/hs/sticker" type="image/png" size="42"/>')
+    assert.equal(translateEvent(ctx({ event: event('m.sticker', { url: 'mxc://hs/x' }, { sender: SELF }) })), undefined)
+  })
+})
+
 describe('MSC4144 per-message profile', () => {
   const PROFILE = 'com.beeper.per_message_profile'
 

@@ -85,6 +85,26 @@ export function parseFormattedBody(html: string, options: FormattedBodyOptions =
       case 'img': {
         const src = attr('src')
         const alt = attr('alt')
+        const isEmoticon = tag.attributeMap != null && Object.hasOwn(tag.attributeMap, 'data-mx-emoticon')
+        if (isEmoticon) {
+          // MSC2545：src 必须是 mxc://，其他 scheme 一律不渲染
+          if (!src?.startsWith('mxc://')) {
+            if (alt) result += segment.escape(alt)
+            return
+          }
+          const resolved = options.resolveMediaUrl?.(src)
+          if (!resolved) {
+            if (alt) result += segment.escape(alt)
+            return
+          }
+          return selfClosing('img', {
+            src: resolved,
+            alt,
+            title: attr('title'),
+            height: attr('height'),
+            'data-mx-emoticon': 'true',
+          })
+        }
         if (!src) {
           if (alt) result += segment.escape(alt)
           return

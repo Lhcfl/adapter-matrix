@@ -1,5 +1,5 @@
 import type { MatrixEvent as SdkMatrixEvent } from 'matrix-js-sdk'
-
+import { msc2545, type RoomImagePack } from '../msc/msc2545.ts'
 import { msc4144, type PerMessageProfile } from '../msc/msc4144.ts'
 import { msc4274 } from '../msc/msc4274.ts'
 
@@ -10,6 +10,10 @@ export const GALLERY_STABLE_MSGTYPE = msc4274.prefixs.gallery.stable
 /** MSC4144 每消息 profile 字段（未稳定，使用 unstable prefix）。 */
 export const PER_MESSAGE_PROFILE = msc4144.prefix.profile
 export type { PerMessageProfile }
+
+/** MSC2545 稳定标识符（已合并稳定）。 */
+export const IMAGE_PACK_STATE = msc2545.prefix.image_pack
+export const IMAGE_PACK_ROOMS = msc2545.prefix.image_pack_rooms
 
 /**
  * Matrix 侧协议类型与规范化快照。
@@ -82,6 +86,14 @@ export interface MatrixEvent<T = unknown> {
 }
 
 export type RawRoomMessageEvent = MatrixEvent<RoomMessageContent>
+
+export interface StickerContent {
+  body?: string
+  url?: string
+  file?: EncryptedFile
+  filename?: string
+  info?: FileInfo
+}
 
 export interface PowerLevels {
   users?: Record<string, number>
@@ -160,6 +172,10 @@ export interface RoomSnapshot {
   spaceChildren: SpaceChildSnapshot[]
   powerLevels: PowerLevels
   encryptionEnabled: boolean
+  /** MSC2545 房间图片包（state_key 排序） */
+  imagePacks?: RoomImagePack[]
+  /** 通过 m.space.parent canonical 标记的父空间（按 id 排序） */
+  canonicalParents?: string[]
 }
 
 export interface MemberSnapshot {
@@ -186,6 +202,8 @@ export interface OutboundMedia {
  * GALLERY_MSGTYPE 且 content.itemtypes 已有与 media 一一对应的项，sender 上传后填 url/info。
  */
 export interface OutboundEvent {
+  /** 默认 m.room.message；MSC2545 sticker 使用 m.sticker */
+  eventType?: string
   content: Record<string, unknown>
   media?: OutboundMedia[]
 }

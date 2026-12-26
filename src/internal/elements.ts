@@ -27,6 +27,19 @@ export function matrixUrl(id: string): string {
   return `https://matrix.to/#/${id}`
 }
 
+/** 从 mxc:// 或适配器代理 URL（?mxc=...）中取回 mxc URI。 */
+function extractMxcUrl(value: unknown): string | undefined {
+  if (typeof value !== 'string' || !value) return undefined
+  if (value.startsWith('mxc://')) return value
+  try {
+    const mxc = new URL(value).searchParams.get('mxc')
+    if (mxc?.startsWith('mxc://')) return mxc
+  } catch {
+    // 不是合法 URL，忽略
+  }
+  return undefined
+}
+
 type Mode = 'body' | 'html'
 
 function mediaTypeOf(type: string, mime?: string): OutboundMedia['msgtype'] {
@@ -228,12 +241,36 @@ export class ElementsRenderer {
       case 'quote':
         this.replyTo = attrs.id
         return
+      case 'emoji':
       case 'img':
       case 'image':
       case 'video':
       case 'audio':
       case 'record':
       case 'file': {
+        const isEmoticon =
+          type === 'emoji' ||
+          attrs['data-mx-emoticon'] !== undefined ||
+          attrs.dataMxEmoticon !== undefined ||
+          attrs.emoticon !== undefined
+        if (isEmoticon && (type === 'emoji' || type === 'img' || type === 'image')) {
+          const mxc = extractMxcUrl(attrs.src || attrs.url || attrs.mxc || attrs.id)
+          const idIsName = typeof attrs.id === 'string' && !extractMxcUrl(attrs.id)
+          const shortcode = String(
+            attrs.shortcode || attrs.title || (idIsName ? attrs.id : undefined) || attrs.name || 'emote',
+          )
+          const alt = String(attrs.alt || attrs.name || shortcode)
+          if (isBody) {
+            this.body += `:${shortcode}:`
+            return
+          }
+          if (!mxc) {
+            this.html += escapeHtml(`:${shortcode}:`)
+            return
+          }
+          this.html += `<img data-mx-emoticon src="${escapeHtml(mxc)}" alt="${escapeHtml(alt)}" title="${escapeHtml(shortcode)}" height="32"/>`
+          return
+        }
         const src = attrs.src || attrs.url
         if (!src && !attrs.data) return this.renderPass(children)
         if (isBody) {

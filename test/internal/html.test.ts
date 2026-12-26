@@ -62,6 +62,25 @@ describe('formatted_body HTML 解析', () => {
     assert.equal(parseFormattedBody('<img src="javascript:alert(1)" alt="bad"/>', options), '')
   })
 
+  test('MSC2545 custom emote：仅渲染 mxc://，保留 alt/title/height', () => {
+    assert.equal(
+      parseFormattedBody(
+        '<img data-mx-emoticon src="mxc://example.org/cat" alt="a cat" title="cat_luvs_u" height="32"/>',
+        options,
+      ),
+      '<img src="https://hs/_matrix/media/v3/download/example.org/cat" alt="a cat" title="cat_luvs_u" height="32" data-mx-emoticon="true"/>',
+    )
+    assert.equal(
+      parseFormattedBody('<img data-mx-emoticon="" src="mxc://example.org/cat" alt="cat"/>', options),
+      '<img src="https://hs/_matrix/media/v3/download/example.org/cat" alt="cat" data-mx-emoticon="true"/>',
+    )
+    assert.equal(
+      parseFormattedBody('<img data-mx-emoticon src="https://example.org/x.png" alt="fallback"/>', options),
+      'fallback',
+    )
+    assert.equal(parseFormattedBody('<img data-mx-emoticon src="javascript:alert(1)"/>', options), '')
+  })
+
   test('blockquote / 列表 / hr / script / 未知容器', () => {
     assert.equal(parseFormattedBody('<blockquote>q</blockquote>', options), '> q')
     assert.equal(parseFormattedBody('<ul><li>a</li><li>b</li></ul>', options), 'a\nb\n')

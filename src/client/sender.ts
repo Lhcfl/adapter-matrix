@@ -116,18 +116,23 @@ export class Sender {
     let mediaIndex = 0
     for (let index = 0; index < events.length; index++) {
       const event = events[index]!
+      const eventType = event.eventType ?? 'm.room.message'
       const media = event.media ?? []
       try {
         let content: Record<string, unknown>
         if (media.length === 0) {
           content = event.content
         } else if (media.length === 1) {
-          content = buildMediaContent(event.content, uploaded[mediaIndex++]!, media[0]!.msgtype)
+          const uploadedMedia = uploaded[mediaIndex++]!
+          content =
+            eventType === 'm.sticker'
+              ? buildStickerContent(event.content, uploadedMedia)
+              : buildMediaContent(event.content, uploadedMedia, media[0]!.msgtype)
         } else {
           content = buildGalleryContent(event.content, uploaded, mediaIndex)
           mediaIndex += media.length
         }
-        const id = await this.transport.sendEvent(roomId, 'm.room.message', content, txnIds[index])
+        const id = await this.transport.sendEvent(roomId, eventType, content, txnIds[index])
         ids.push(id)
       } catch (error) {
         const err = toError(error)
@@ -161,6 +166,10 @@ export class Sender {
     }
   }
 
+  /**
+   * Matrix reaction 的 key 是任意字符串（Unicode emoji、自定义 emote shortcode 等），
+   * 不要在这里加字符集、长度或图片包 shortcode 校验。
+   */
   react(roomId: string, eventId: string, key: string): Promise<string> {
     const txnId = this.generateTxnId()
     return this.enqueue(roomId, () =>
@@ -175,7 +184,10 @@ export class Sender {
     )
   }
 
-  /** Matrix 没有取消表态接口，只能撤回自己发的、key 相同的 m.reaction。 */
+  /**
+   * Matrix 没有取消表态接口，只能撤回自己发的、key 相同的 m.reaction。
+   * 与 react 一致：key 是任意字符串，按原值精确匹配，不做规范化或校验。
+   */
   unreact(roomId: string, eventId: string, key: string): Promise<string | undefined> {
     const txnId = this.generateTxnId()
     return this.enqueue(roomId, async () => {
@@ -189,6 +201,20 @@ export class Sender {
   redact(roomId: string, eventId: string, reason?: string): Promise<string> {
     const txnId = this.generateTxnId()
     return this.enqueue(roomId, () => this.transport.redact(roomId, eventId, reason, txnId))
+  }
+}
+
+function buildStickerContent(base: Record<string, unknown>, item: UploadedMedia): Record<string, unknown> {
+  const body = typeof base.body === 'string' && base.body.trim() ? base.body : item.filename || 'sticker'
+  return {
+    ...base,
+    body,
+    url: item.mxc,
+    info: {
+      ...(base.info && typeof base.info === 'object' ? base.info : {}),
+      mimetype: item.type,
+      size: item.size,
+    },
   }
 }
 

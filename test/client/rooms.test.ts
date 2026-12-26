@@ -171,6 +171,37 @@ describe('RoomDirectory 缓存', () => {
     assert.equal(rooms.getCachedRoomSnapshot('!missing:hs'), undefined)
   })
 
+  test('MSC2545 缓存 m.room.image_pack 状态事件并在更新/删除时刷新', async () => {
+    const states = {
+      '!room:hs': [
+        ...baseState(),
+        stateEvent('m.room.image_pack', 'cats', {
+          images: { cat: { url: 'mxc://hs/cat' } },
+          pack: { display_name: 'Cats', usage: ['emoticon'] },
+        }),
+      ],
+    }
+    const { source } = makeSource(states)
+    const rooms = new RoomDirectory(source)
+    const snapshot = await rooms.getRoomSnapshot('!room:hs')
+    assert.equal(snapshot.imagePacks?.length, 1)
+    assert.equal(snapshot.imagePacks?.[0]?.stateKey, 'cats')
+    assert.equal((await rooms.getImagePacks('!room:hs')).length, 1)
+    assert.deepEqual(await rooms.getImagePack('!room:hs', 'cats'), {
+      images: { cat: { url: 'mxc://hs/cat' } },
+      pack: { display_name: 'Cats', usage: ['emoticon'] },
+    })
+
+    rooms.applyStateEvent(
+      '!room:hs',
+      stateEvent('m.room.image_pack', 'cats', { images: { dog: { url: 'mxc://hs/dog' } } }),
+    )
+    assert.deepEqual((await rooms.getImagePack('!room:hs', 'cats'))?.images, { dog: { url: 'mxc://hs/dog' } })
+    rooms.applyStateEvent('!room:hs', stateEvent('m.room.image_pack', 'cats', {}))
+    assert.equal(await rooms.getImagePack('!room:hs', 'cats'), undefined)
+    assert.equal((await rooms.getRoomSnapshot('!room:hs')).imagePacks?.length, 0)
+  })
+
   test('powerLevelOf 默认值', () => {
     assert.equal(powerLevelOf({}, '@u:hs'), 0)
     assert.equal(powerLevelOf({ users_default: 10 }, '@u:hs'), 10)

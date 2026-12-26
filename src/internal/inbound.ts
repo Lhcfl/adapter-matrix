@@ -11,6 +11,7 @@ import {
   type RoomMemberContent,
   type RoomMessageContent,
   type RoomSnapshot,
+  type StickerContent,
 } from '../client/events.ts'
 import { msc4144, type PerMessageProfile } from '../msc/msc4144.ts'
 import { readCommandBlock, renderCommandArguments } from './commands.ts'
@@ -165,14 +166,26 @@ export function decodeMessageContent(
   }
 }
 
+/** MSC2545：m.sticker 事件内容与 m.image 同构但没有 msgtype。 */
+export function decodeStickerContent(
+  content: StickerContent,
+  ctx: { mediaUrl?: (mxc?: string) => string | undefined } = {},
+): string | undefined {
+  if (!content || typeof content !== 'object') return undefined
+  return mediaElement('m.image', { ...content, msgtype: 'm.image' } as RoomMessageContent, ctx.mediaUrl)
+}
+
 export function buildQuotedMessage(
   event: RawRoomMessageEvent,
   ctx: MessageDecodeContext = {},
 ): Universal.Message | undefined {
+  const isSticker = event.type === 'm.sticker'
   const rawContent = event.content
   const effective = rawContent?.['m.new_content'] ? { ...rawContent, ...rawContent['m.new_content'] } : rawContent
-  const profile = msc4144.readPerMessageProfile(effective)
-  const decoded = decodeMessageContent(effective, ctx)
+  const profile = isSticker ? undefined : msc4144.readPerMessageProfile(effective)
+  const decoded = isSticker
+    ? decodeStickerContent(effective as unknown as StickerContent, ctx)
+    : decodeMessageContent(effective, ctx)
   if (decoded === undefined) return undefined
   const entities: EntityContext = {
     ...(ctx.mediaUrl ? { resolveMediaUrl: ctx.mediaUrl } : {}),
@@ -223,7 +236,10 @@ export function translateEvent(ctx: InboundContext): InboundDraft | undefined {
 
   if (
     ctx.room.isSpace &&
-    (event.type === 'm.room.message' || event.type === 'm.room.redaction' || event.type === 'm.reaction')
+    (event.type === 'm.room.message' ||
+      event.type === 'm.sticker' ||
+      event.type === 'm.room.redaction' ||
+      event.type === 'm.reaction')
   ) {
     return undefined
   }
@@ -268,6 +284,14 @@ export function translateEvent(ctx: InboundContext): InboundDraft | undefined {
       return messageDraft(ctx, draft, decoded, replacing ?? event.event_id, !replacing)
     }
 
+    case 'm.sticker': {
+      if (event.sender === ctx.selfUserId) return undefined
+      const decoded = decodeStickerContent((event.content ?? {}) as StickerContent, { mediaUrl: ctx.mediaUrl })
+      if (decoded === undefined) return undefined
+      draft.type = 'message'
+      return messageDraft(ctx, draft, decoded, event.event_id, true)
+    }
+
     case 'm.room.redaction': {
       if (event.sender === ctx.selfUserId) return undefined
       const content = (event.content ?? {}) as RedactionContent & { redacts?: string }
@@ -279,6 +303,7 @@ export function translateEvent(ctx: InboundContext): InboundDraft | undefined {
 
     case 'm.reaction': {
       if (event.sender === ctx.selfUserId) return undefined
+      // reaction 的 key 可以是任意字符串（包括自定义 emote shortcode），原样透传给 Satori。
       const content = (event.content ?? {}) as ReactionContent
       const relates = content['m.relates_to']
       if (relates?.rel_type !== 'm.annotation' || !relates.event_id) return undefined

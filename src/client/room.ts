@@ -1,3 +1,4 @@
+import type { ImagePackContent, RoomImagePack } from '../msc/msc2545.ts'
 import { msc4144 } from '../msc/msc4144.ts'
 import {
   type MatrixEvent,
@@ -43,6 +44,17 @@ export interface RoomMediaInput {
   profile?: PerMessageProfile
 }
 
+/** MSC2545 sticker（m.sticker 事件）发送输入。 */
+export interface RoomStickerInput {
+  data?: Uint8Array
+  url?: string
+  filename?: string
+  mime?: string
+  body?: string
+  info?: Record<string, unknown>
+  replyTo?: string
+}
+
 /**
  * 房间句柄：对单个房间的一切 Matrix 操作入口。
  * 只表达 Matrix 语言；Satori 语义的翻译由 bot/ + internal/ 负责。
@@ -80,6 +92,32 @@ export class RoomHandle {
         media: [
           {
             msgtype,
+            ...(input.data !== undefined ? { data: input.data } : {}),
+            ...(input.url !== undefined ? { src: input.url } : {}),
+            ...(input.filename !== undefined ? { filename: input.filename } : {}),
+            ...(input.mime !== undefined ? { type: input.mime } : {}),
+          },
+        ],
+      },
+    ])
+  }
+
+  /** MSC2545：发送 m.sticker 事件。 */
+  async sendSticker(input: RoomStickerInput): Promise<string> {
+    const content = withReply(
+      {
+        ...(input.body ? { body: input.body } : {}),
+        ...(input.info ? { info: input.info } : {}),
+      },
+      input.replyTo,
+    )
+    return this.sendOrThrow([
+      {
+        eventType: 'm.sticker',
+        content,
+        media: [
+          {
+            msgtype: 'm.image',
             ...(input.data !== undefined ? { data: input.data } : {}),
             ...(input.url !== undefined ? { src: input.url } : {}),
             ...(input.filename !== undefined ? { filename: input.filename } : {}),
@@ -149,6 +187,20 @@ export class RoomHandle {
 
   spaceChildren(): Promise<SpaceChildSnapshot[]> {
     return this.client.rooms.getSpaceChildren(this.roomId)
+  }
+
+  /** MSC2545：当前房间状态里定义的图片包。 */
+  imagePacks(): Promise<RoomImagePack[]> {
+    return this.client.rooms.getImagePacks(this.roomId)
+  }
+
+  /** MSC2545：按规范优先级可用的图片包（账号数据 + 当前房间）。 */
+  availableImagePacks(): Promise<RoomImagePack[]> {
+    return this.client.getImagePacks(this.roomId)
+  }
+
+  imagePack(stateKey = ''): Promise<ImagePackContent | undefined> {
+    return this.client.rooms.getImagePack(this.roomId, stateKey)
   }
 
   sendState(eventType: string, stateKey: string, content: Record<string, unknown>): Promise<string> {

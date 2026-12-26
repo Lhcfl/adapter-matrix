@@ -237,6 +237,27 @@ describe('planMessage（元素 → Matrix 事件）', () => {
     assert.throws(() => planMessage(['   '], { editOf: '$old' }), /requires text content/)
   })
 
+  test('MSC2545：emoji / 带 data-mx-emoticon 的 img 渲染为内联自定义表情', () => {
+    const events = planMessage([
+      'hi ',
+      h('emoji', { id: 'cat_luvs_u', name: 'cat_luvs_u', src: 'mxc://hs/cat' }),
+      h('img', {
+        'data-mx-emoticon': 'true',
+        src: 'https://bot/media?mxc=mxc%3A%2F%2Fhs%2Fdog',
+        title: 'dog',
+        alt: 'a dog',
+      }),
+    ])
+    assert.equal(events.length, 1)
+    const content = textEvent(events)
+    assert.equal(content.body, 'hi :cat_luvs_u::dog:')
+    assert.equal(content.format, 'org.matrix.custom.html')
+    assert.equal(
+      content.formatted_body,
+      'hi <img data-mx-emoticon src="mxc://hs/cat" alt="cat_luvs_u" title="cat_luvs_u" height="32"/><img data-mx-emoticon src="mxc://hs/dog" alt="a dog" title="dog" height="32"/>',
+    )
+  })
+
   test('MSC4144：带 profile 的文本生成 body / HTML fallback 与字段', () => {
     const events = planMessage([h('b', ['hello'])], {
       profile: { id: 'meow', displayname: 'cat', avatar_url: 'mxc://hs/cat' },

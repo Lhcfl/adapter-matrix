@@ -251,6 +251,24 @@ describe('Sender 发送事件', () => {
     ])
   })
 
+  test('MSC2545：m.sticker 事件上传媒体后发送 m.sticker content', async () => {
+    const fake = makeTransport()
+    const sender = makeSender(fake.transport)
+    const result = await sender.sendEvents('!r:hs', [
+      {
+        eventType: 'm.sticker',
+        content: { body: 'a cat', info: { w: 512, h: 512 } },
+        media: [{ msgtype: 'm.image', data: new Uint8Array([1]), filename: 'cat.png', type: 'image/png' }],
+      },
+    ])
+    assert.deepEqual(result.ids, ['$event1'])
+    assert.equal(fake.events[0]!.eventType, 'm.sticker')
+    assert.equal(fake.events[0]!.content.body, 'a cat')
+    assert.equal(fake.events[0]!.content.url, 'mxc://hs/upload1')
+    assert.equal(fake.events[0]!.content.msgtype, undefined)
+    assert.deepEqual(fake.events[0]!.content.info, { w: 512, h: 512, mimetype: 'image/png', size: 1 })
+  })
+
   test('MSC4144：媒体带 fallback profile 时 body 加前缀并保留 filename', async () => {
     const fake = makeTransport()
     const sender = makeSender(fake.transport)

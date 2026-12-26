@@ -13,6 +13,7 @@ export function getReplyTarget(content: RoomMessageContent | undefined): string 
   return content?.['m.relates_to']?.['m.in_reply_to']?.event_id
 }
 
+// reaction key 允许任意字符串，不要额外限制字符集或格式。
 export function getReactionTarget(
   content: RoomMessageContent | undefined,
 ): { eventId: string; key: string } | undefined {
