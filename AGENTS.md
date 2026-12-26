@@ -16,6 +16,10 @@ pnpm format           # biome format --write .
 pnpm build            # tsc -p tsconfig.build.json → dist/（不入库）
 ```
 
+## 测试账号
+
+见 `.develop/account.json`
+
 ## `dist/` 不入库
 
 `dist/` 是构建产物，**不要提交**（已在 `.gitignore` 里）。包发布/安装时由 `prepare` 现场构建：

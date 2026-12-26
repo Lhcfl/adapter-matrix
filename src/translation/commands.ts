@@ -1,17 +1,17 @@
 import { createHash } from 'node:crypto'
 import type { Universal } from '@satorijs/core'
 
+import { msc4391 } from '../msc/msc4391.ts'
+
+export const COMMAND_DESCRIPTION_EVENT = msc4391.prefix.command_description
+export const COMMAND_BLOCK = msc4391.prefix.command
+
 /**
  * MSC4391: Simplified in-room bot commands
  * https://github.com/Gnuxie/matrix-doc/blob/gnuxie/simplified-in-room-bot-commands/proposals/4391-simplified-in-room-bot-commands.md
  *
  * 提案还未稳定，按 spec 要求使用 unstable prefix。
  */
-export const COMMAND_DESCRIPTION_EVENT = 'org.matrix.msc4391.command_description'
-export const COMMAND_BLOCK = 'org.matrix.msc4391.command'
-/** 等提案稳定后改成 m.bot.command_description / m.bot.command */
-export const STABLE_COMMAND_DESCRIPTION_EVENT = 'm.bot.command_description'
-export const STABLE_COMMAND_BLOCK = 'm.bot.command'
 
 export type PrimitiveType =
   'string' | 'integer' | 'boolean' | 'user_id' | 'server_name' | 'room_alias' | 'room_id' | 'event_id'
@@ -158,7 +158,5 @@ export function renderCommandArguments(arguments_: Record<string, unknown> = {})
 }
 
 export function readCommandBlock(content: Record<string, any> | undefined): BotCommandBlock | undefined {
-  const block = content?.[COMMAND_BLOCK] ?? content?.[STABLE_COMMAND_BLOCK]
-  if (!block || typeof block.command !== 'string' || !block.command.trim()) return undefined
-  return block as BotCommandBlock
+  return msc4391.parser(content)
 }

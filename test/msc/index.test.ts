@@ -1,0 +1,72 @@
+import assert from 'node:assert/strict'
+import { describe, test } from 'vitest'
+
+import { defineMSC } from '../../src/msc/index.ts'
+import { msc4391 } from '../../src/msc/msc4391.ts'
+import { COMMAND_BLOCK } from '../../src/translation/commands.ts'
+
+describe('defineMSC', () => {
+  test('stable=true 时 prefix 选择 stable key', () => {
+    const result = defineMSC({
+      id: 'MSC1234',
+      description: 'example',
+      stable: true,
+      prefixs: {
+        example: { stable: 'm.example', unstable: 'org.matrix.msc1234.example' },
+      },
+    })
+    assert.equal(result.prefix.example, 'm.example')
+  })
+
+  test('stable=false 时 prefix 选择 unstable key，并支持多组前缀', () => {
+    const result = defineMSC({
+      id: 'MSC1234',
+      description: 'example',
+      stable: false,
+      prefixs: {
+        first: { stable: 'm.first', unstable: 'org.matrix.msc1234.first' },
+        second: { stable: 'm.second', unstable: 'org.matrix.msc1234.second' },
+      },
+    })
+    assert.equal(result.prefix.first, 'org.matrix.msc1234.first')
+    assert.equal(result.prefix.second, 'org.matrix.msc1234.second')
+    assert.equal((result.prefix as Record<string, string | undefined>).unknown, undefined)
+  })
+
+  test('保留 parser / generator 等附加定义', () => {
+    const parser = (raw: Record<string, any>) => ({ value: raw.value })
+    const generator = (value: { value: string }) => ({ normalized: value.value })
+    const result = defineMSC({
+      id: 'MSC1234',
+      description: 'example',
+      stable: false,
+      prefixs: {
+        example: { stable: 'm.example', unstable: 'org.matrix.msc1234.example' },
+      },
+      parser,
+      generator,
+    })
+    assert.equal(result.id, 'MSC1234')
+    assert.equal(result.description, 'example')
+    assert.equal(result.parser, parser)
+    assert.equal(result.generator, generator)
+    assert.deepEqual(result.parser?.({ value: 'a' }), { value: 'a' })
+    assert.deepEqual(result.generator?.({ value: 'a' }), { normalized: 'a' })
+  })
+})
+
+describe('MSC4391 定义', () => {
+  test('stable=false 时使用 unstable key', () => {
+    assert.equal(msc4391.id, 'MSC4391')
+    assert.equal(msc4391.prefix.command_description, 'org.matrix.msc4391.command_description')
+    assert.equal(msc4391.prefix.command, COMMAND_BLOCK)
+    assert.equal(msc4391.prefix.command, 'org.matrix.msc4391.command')
+  })
+
+  test('parser / generator', () => {
+    const block = { command: 'ban' }
+    assert.deepEqual(msc4391.parser({ [COMMAND_BLOCK]: block }), block)
+    assert.equal(msc4391.parser({ 'm.bot.command': block }), undefined)
+    assert.equal(msc4391.generator(block as any), block)
+  })
+})

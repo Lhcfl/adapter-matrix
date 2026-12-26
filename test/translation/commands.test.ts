@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'vitest'
-
+import { msc4391 } from '../../src/msc/msc4391.ts'
 import {
   COMMAND_BLOCK,
   COMMAND_DESCRIPTION_EVENT,
@@ -9,7 +9,6 @@ import {
   mapArgumentType,
   readCommandBlock,
   renderCommandArguments,
-  STABLE_COMMAND_BLOCK,
 } from '../../src/translation/commands.ts'
 
 describe('MSC4391 命令描述', () => {
@@ -88,9 +87,9 @@ describe('MSC4391 命令调用解析', () => {
     assert.equal(renderCommandArguments({ ref: { room_id: '!r:hs', event_id: '$e' } }), '$e')
   })
 
-  test('读 unstable 与 stable 两种内容块', () => {
+  test('读当前 MSC prefix 对应的内容块（stable=false 时为 unstable）', () => {
     assert.deepEqual(readCommandBlock({ [COMMAND_BLOCK]: { command: 'ban' } }), { command: 'ban' })
-    assert.deepEqual(readCommandBlock({ [STABLE_COMMAND_BLOCK]: { command: 'ban' } }), { command: 'ban' })
+    assert.equal(readCommandBlock({ [msc4391.prefixs.command.stable]: { command: 'ban' } }), undefined)
     assert.equal(readCommandBlock({ [COMMAND_BLOCK]: { command: '  ' } }), undefined)
     assert.equal(readCommandBlock({}), undefined)
   })

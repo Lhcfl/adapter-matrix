@@ -3,9 +3,8 @@ data/
 .env
 *.log
 
-# 本地测试账号（含 token / 密码 / 恢复密钥，绝不入库）
-dev_account.json
-peer_account.json
+# 本地测试账号和数据（含 token / 密码 / 恢复密钥，绝不入库）
+.develop
 
 # 构建产物不入库：消费方装了 git 依赖后由 prepare 构建（见 AGENTS.md）
 dist/
