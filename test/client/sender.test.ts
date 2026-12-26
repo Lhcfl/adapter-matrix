@@ -63,7 +63,7 @@ const media = (
   filename = 'a.png',
 ): OutboundEvent => ({
   content: { msgtype },
-  media: { msgtype, data, filename, type: 'image/png' },
+  media: [{ msgtype, data, filename, type: 'image/png' }],
 })
 
 describe('Sender 发送事件', () => {
@@ -92,15 +92,17 @@ describe('Sender 发送事件', () => {
     })
     const events = [
       text('see'),
-      { content: { msgtype: 'm.image' }, media: { msgtype: 'm.image' as const, src: 'https://x/a.png' } },
+      { content: { msgtype: 'm.image' }, media: [{ msgtype: 'm.image' as const, src: 'https://x/a.png' }] },
       {
         content: { msgtype: 'm.file' as const },
-        media: {
-          msgtype: 'm.file' as const,
-          data: new Uint8Array([3]),
-          filename: 'b.bin',
-          type: 'application/octet-stream',
-        },
+        media: [
+          {
+            msgtype: 'm.file' as const,
+            data: new Uint8Array([3]),
+            filename: 'b.bin',
+            type: 'application/octet-stream',
+          },
+        ],
       },
     ]
     const result = await sender.sendEvents('!r:hs', events)
@@ -194,6 +196,59 @@ describe('Sender 发送事件', () => {
     await Promise.all([a1, a2, b1])
     assert.ok(order.indexOf('end:!a:hs:2') > order.indexOf('start:!a:hs:2'))
     assert.equal(order[order.length - 1], 'end:!a:hs:2')
+  })
+
+  test('MSC4274 画廊：多条媒体事件聚合成单个 itemtypes 事件', async () => {
+    const fake = makeTransport()
+    const sender = makeSender(fake.transport)
+    const gallery: OutboundEvent = {
+      content: {
+        msgtype: 'dm.filament.gallery',
+        body: 'look',
+        'm.relates_to': { 'm.in_reply_to': { event_id: '$orig' } },
+        itemtypes: [
+          { itemtype: 'm.image', body: 'a.png' },
+          { itemtype: 'm.image' },
+          { itemtype: 'm.file', info: { mimetype: 'application/pdf' } },
+        ],
+      },
+      media: [
+        { msgtype: 'm.image', data: new Uint8Array([1]), filename: 'a.png', type: 'image/png' },
+        { msgtype: 'm.image', data: new Uint8Array([2]), filename: 'b.jpg', type: 'image/jpeg' },
+        { msgtype: 'm.file', data: new Uint8Array([3]), filename: 'c.pdf', type: 'application/pdf' },
+      ],
+    }
+    const result = await sender.sendEvents('!r:hs', [gallery])
+    assert.deepEqual(result.ids, ['$event1'])
+    assert.equal(fake.events.length, 1)
+    assert.equal(fake.uploads.length, 3)
+    const content = fake.events[0]!.content
+    assert.equal(content.msgtype, 'dm.filament.gallery')
+    assert.equal(content.body, 'look')
+    assert.deepEqual(content['m.relates_to'], { 'm.in_reply_to': { event_id: '$orig' } })
+    assert.deepEqual(content.itemtypes, [
+      {
+        itemtype: 'm.image',
+        body: 'a.png',
+        url: 'mxc://hs/upload1',
+        filename: 'a.png',
+        info: { mimetype: 'image/png', size: 1 },
+      },
+      {
+        itemtype: 'm.image',
+        body: 'b.jpg',
+        url: 'mxc://hs/upload2',
+        filename: 'b.jpg',
+        info: { mimetype: 'image/jpeg', size: 1 },
+      },
+      {
+        itemtype: 'm.file',
+        body: 'c.pdf',
+        url: 'mxc://hs/upload3',
+        filename: 'c.pdf',
+        info: { mimetype: 'application/pdf', size: 1 },
+      },
+    ])
   })
 
   test('reaction / 取消 reaction / redact', async () => {

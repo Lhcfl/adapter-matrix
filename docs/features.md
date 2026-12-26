@@ -39,6 +39,7 @@
 | 删除 / 撤回 | redaction；表情回应删除同理 |
 | 表情回应 | `m.annotation` ↔ `createReaction` / `deleteReaction` |
 | 媒体收发 | 图片 / 文件 / 音频 / 视频：出站先全部上传再发（部分失败保留已成功部分），入站经代理 URL |
+| 多图画廊（MSC4274） | 单条消息里内联多张媒体：一条消息 ≥2 个媒体元素时合成单个 `dm.filament.gallery`（`m.gallery` unstable）事件，`itemtypes` 数组 + 整组 caption；入站识别 unstable/stable msgtype 并展开为媒体元素 |
 | 消息历史 | 分页 `getMessageList`（`before`/`after`、升/降序） |
 | 上传 | `createUpload`，返回代理 URL 供下游使用 |
 

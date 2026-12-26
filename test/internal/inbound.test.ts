@@ -162,6 +162,47 @@ describe('消息解码', () => {
     assert.ok(video.message?.content?.startsWith('<video '))
   })
 
+  test('MSC4274 画廊：caption + 多个 itemtypes 解码为媒体元素', () => {
+    const gallery = translateEvent(
+      ctx({
+        event: event('m.room.message', {
+          msgtype: 'dm.filament.gallery',
+          body: 'my photos',
+          format: 'org.matrix.custom.html',
+          formatted_body: '<b>my photos</b>',
+          itemtypes: [
+            {
+              itemtype: 'm.image',
+              body: 'a.png',
+              url: 'mxc://hs/a',
+              filename: 'a.png',
+              info: { mimetype: 'image/png', size: 1 },
+            },
+            { itemtype: 'm.image', body: 'b.jpg', url: 'mxc://hs/b' },
+            { itemtype: 'm.video', body: 'c.mp4', url: 'mxc://hs/c' },
+            { itemtype: 'm.file', body: 'd.pdf', url: 'mxc://hs/d' },
+          ],
+        }),
+      }),
+    )!
+    assert.equal(
+      gallery.message?.content,
+      '<b>my photos</b><img src="https://proxy/hs/a" filename="a.png" type="image/png" size="1"/><img src="https://proxy/hs/b"/><video src="https://proxy/hs/c"/><file src="https://proxy/hs/d"/>',
+    )
+  })
+
+  test('MSC4274 稳定 prefix 的 m.gallery 同样解码；无 caption 只留媒体', () => {
+    const gallery = translateEvent(
+      ctx({
+        event: event('m.room.message', {
+          msgtype: 'm.gallery',
+          itemtypes: [{ itemtype: 'm.image', body: 'a.png', url: 'mxc://hs/a' }],
+        }),
+      }),
+    )!
+    assert.equal(gallery.message?.content, '<img src="https://proxy/hs/a"/>')
+  })
+
   test('加密附件退回正文描述；不支持的 msgtype 返回 undefined', () => {
     const encrypted = translateEvent(
       ctx({

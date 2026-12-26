@@ -149,14 +149,14 @@ describe('planMessage（元素 → Matrix 事件）', () => {
     const mediaOnly = planMessage([h('img', { src: 'https://x/a.png' })])
     assert.equal(mediaOnly.length, 1)
     const only = mediaEvent(mediaOnly)!
-    assert.equal(only.media?.msgtype, 'm.image')
-    assert.equal(only.media?.src, 'https://x/a.png')
+    assert.equal(only.media?.[0]?.msgtype, 'm.image')
+    assert.equal(only.media?.[0]?.src, 'https://x/a.png')
     assert.equal(only.content.msgtype, 'm.image')
 
     const mixed = planMessage(['hi', h('file', { src: 'https://x/b.pdf' })])
     assert.equal(mixed.length, 2)
     assert.equal(textEvent(mixed).body, 'hi')
-    assert.equal(mediaEvent(mixed)!.media?.msgtype, 'm.file')
+    assert.equal(mediaEvent(mixed)!.media?.[0]?.msgtype, 'm.file')
   })
 
   test('回复只挂在第一条事件上（文本优先，否则第一张媒体）', () => {
@@ -168,6 +168,53 @@ describe('planMessage（元素 → Matrix 事件）', () => {
     assert.equal(mediaOnly.length, 1)
     const only = mediaEvent(mediaOnly)!
     assert.deepEqual(only.content['m.relates_to'], { 'm.in_reply_to': { event_id: '$q' } })
+  })
+
+  test('MSC4274：多张媒体合成单个 gallery 事件，文本成为 caption', () => {
+    const events = planMessage([
+      h('b', ['photos']),
+      ' ',
+      h('img', { src: 'https://x/a.png' }),
+      h('img', { src: 'https://x/b.png' }),
+      h('video', { src: 'https://x/v.mp4' }),
+    ])
+    assert.equal(events.length, 1)
+    const event = events[0]!
+    assert.equal(event.content.msgtype, 'dm.filament.gallery')
+    assert.equal(event.content.body, '**photos**')
+    assert.equal(event.content.format, 'org.matrix.custom.html')
+    assert.equal(event.content.formatted_body, '<b>photos</b>')
+    assert.deepEqual(event.content.itemtypes, [
+      { itemtype: 'm.image' },
+      { itemtype: 'm.image' },
+      { itemtype: 'm.video' },
+    ])
+    assert.equal(event.media?.length, 3)
+    assert.deepEqual(
+      event.media?.map((media) => media.msgtype),
+      ['m.image', 'm.image', 'm.video'],
+    )
+  })
+
+  test('MSC4274：纯多图 gallery 没有 caption；reply 挂在 gallery 事件上', () => {
+    const events = planMessage([
+      h('quote', { id: '$q' }),
+      h('img', { src: 'https://x/a.png' }),
+      h('img', { src: 'https://x/b.png' }),
+    ])
+    assert.equal(events.length, 1)
+    const content = events[0]!.content
+    assert.equal(content.msgtype, 'dm.filament.gallery')
+    assert.equal(content.body, undefined)
+    assert.deepEqual(content['m.relates_to'], { 'm.in_reply_to': { event_id: '$q' } })
+    assert.deepEqual(content.itemtypes, [{ itemtype: 'm.image' }, { itemtype: 'm.image' }])
+  })
+
+  test('MSC4274：单张媒体仍发普通 m.image 事件', () => {
+    const events = planMessage([h('img', { src: 'https://x/a.png' })])
+    assert.equal(events.length, 1)
+    assert.equal(events[0]!.content.msgtype, 'm.image')
+    assert.equal(events[0]!.content.itemtypes, undefined)
   })
 
   test('编辑只允许文本；含媒体或空内容直接报错', () => {

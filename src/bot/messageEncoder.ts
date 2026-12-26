@@ -27,7 +27,7 @@ export class MatrixMessageEncoder<C extends Context = Context> extends MessageEn
       for (const error of result.errors) this.errors.push(error)
       const contents: string[] = []
       for (const event of events) {
-        if (event.media) contents.push(`<${event.media.msgtype.slice(2)}/>`)
+        if (event.media?.length) contents.push(`<${event.media[0]!.msgtype.slice(2)}/>`)
         else contents.push(String(event.content.body ?? ''))
       }
       result.ids.forEach((id, index) => {

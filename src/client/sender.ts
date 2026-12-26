@@ -100,10 +100,10 @@ export class Sender {
 
     const uploaded: UploadedMedia[] = []
     try {
-      for (let index = 0; index < events.length; index++) {
-        const media = events[index]?.media
-        if (!media) continue
-        uploaded.push(await this.loadAndUpload(media))
+      for (const event of events) {
+        for (const media of event.media ?? []) {
+          uploaded.push(await this.loadAndUpload(media))
+        }
       }
     } catch (error) {
       const err = toError(error)
@@ -115,8 +115,17 @@ export class Sender {
     let mediaIndex = 0
     for (let index = 0; index < events.length; index++) {
       const event = events[index]!
+      const media = event.media ?? []
       try {
-        const content = event.media ? buildMediaContent(uploaded[mediaIndex++]!, event.media.msgtype) : event.content
+        let content: Record<string, unknown>
+        if (media.length === 0) {
+          content = event.content
+        } else if (media.length === 1) {
+          content = buildMediaContent(uploaded[mediaIndex++]!, media[0]!.msgtype)
+        } else {
+          content = buildGalleryContent(event.content, uploaded, mediaIndex)
+          mediaIndex += media.length
+        }
         const id = await this.transport.sendEvent(roomId, 'm.room.message', content, txnIds[index])
         ids.push(id)
       } catch (error) {
@@ -194,4 +203,25 @@ function buildMediaContent(item: UploadedMedia, msgtype: string): Record<string,
     },
   }
   return content
+}
+
+/** MSC4274：把上传结果填进 content.itemtypes（不修改传入对象）。 */
+function buildGalleryContent(
+  content: Record<string, unknown>,
+  uploaded: UploadedMedia[],
+  start: number,
+): Record<string, unknown> {
+  const itemtypes = Array.isArray(content.itemtypes) ? (content.itemtypes as Record<string, unknown>[]) : []
+  const items = itemtypes.map((item, index) => {
+    const itemUpload = uploaded[start + index]!
+    const prevInfo = item.info && typeof item.info === 'object' ? item.info : {}
+    return {
+      ...item,
+      body: itemUpload.filename || (typeof item.body === 'string' ? item.body : '') || '',
+      url: itemUpload.mxc,
+      ...(itemUpload.filename ? { filename: itemUpload.filename } : {}),
+      info: { mimetype: itemUpload.type, size: itemUpload.size, ...prevInfo },
+    }
+  })
+  return { ...content, itemtypes: items }
 }

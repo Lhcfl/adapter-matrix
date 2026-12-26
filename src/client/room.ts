@@ -63,13 +63,15 @@ export class RoomHandle {
     return this.sendOrThrow([
       {
         content,
-        media: {
-          msgtype,
-          ...(input.data !== undefined ? { data: input.data } : {}),
-          ...(input.url !== undefined ? { src: input.url } : {}),
-          ...(input.filename !== undefined ? { filename: input.filename } : {}),
-          ...(input.mime !== undefined ? { type: input.mime } : {}),
-        },
+        media: [
+          {
+            msgtype,
+            ...(input.data !== undefined ? { data: input.data } : {}),
+            ...(input.url !== undefined ? { src: input.url } : {}),
+            ...(input.filename !== undefined ? { filename: input.filename } : {}),
+            ...(input.mime !== undefined ? { type: input.mime } : {}),
+          },
+        ],
       },
     ])
   }

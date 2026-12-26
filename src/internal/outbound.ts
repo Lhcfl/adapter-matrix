@@ -1,6 +1,6 @@
 import type { segment } from '@satorijs/core'
 
-import type { OutboundEvent, OutboundMedia } from '../client/events.ts'
+import { GALLERY_MSGTYPE, type OutboundEvent, type OutboundMedia } from '../client/events.ts'
 import { ElementsRenderer } from './elements.ts'
 
 export interface OutboundOptions {
@@ -33,7 +33,8 @@ export function planMessage(elements: segment[], options: OutboundOptions = {}):
   }
 
   const events: OutboundEvent[] = []
-  if (rendered.body.trim()) {
+  const hasText = rendered.body.trim().length > 0
+  if (hasText && rendered.media.length < 2) {
     const text: RenderedText = {
       body: rendered.body,
       ...(rendered.html ? { html: rendered.html } : {}),
@@ -47,14 +48,45 @@ export function planMessage(elements: segment[], options: OutboundOptions = {}):
     }
   }
 
-  let first = !events.length
-  for (const media of rendered.media) {
-    // 回复只挂在第一条消息上（文本或第一张媒体）
-    const withReplyTo = first ? replyTo : undefined
-    events.push({ content: buildMediaBaseContent(media, withReplyTo), media })
-    first = false
+  if (rendered.media.length >= 2) {
+    // MSC4274：多条媒体合成单个 m.gallery 事件；文本部分成为整组 caption
+    const content: Record<string, unknown> = {
+      msgtype: GALLERY_MSGTYPE,
+      itemtypes: rendered.media.map((media) => galleryItem(media)),
+    }
+    if (hasText) {
+      content.body = rendered.body.trim()
+      if (rendered.html) {
+        content.format = 'org.matrix.custom.html'
+        content.formatted_body = rendered.html.trim()
+      }
+      const mentions = mentionsContent({
+        body: rendered.body,
+        mentions: rendered.mentions,
+        mentionRoom: rendered.mentionRoom,
+      })
+      if (mentions) content['m.mentions'] = mentions
+    }
+    events.push({ content: withReply(content, replyTo), media: rendered.media })
+  } else {
+    let first = !events.length
+    for (const media of rendered.media) {
+      // 回复只挂在第一条消息上（文本或第一张媒体）
+      const withReplyTo = first ? replyTo : undefined
+      events.push({ content: buildMediaBaseContent(media, withReplyTo), media: [media] })
+      first = false
+    }
   }
   return events
+}
+
+/** MSC4274：media → gallery itemtypes 项（sender 上传后补 url/info）。 */
+function galleryItem(media: OutboundMedia): Record<string, unknown> {
+  return {
+    itemtype: media.msgtype,
+    ...(media.filename ? { body: media.filename } : {}),
+    ...(media.type ? { info: { mimetype: media.type } } : {}),
+  }
 }
 
 function mentionsContent(text: RenderedText): Record<string, unknown> | undefined {

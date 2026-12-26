@@ -1,5 +1,11 @@
 import type { MatrixEvent as SdkMatrixEvent } from 'matrix-js-sdk'
 
+import { msc4274 } from '../msc/msc4274.ts'
+
+/** MSC4274 媒体画廊 msgtype（未稳定，使用 unstable prefix）。 */
+export const GALLERY_MSGTYPE = msc4274.prefix.gallery
+export const GALLERY_STABLE_MSGTYPE = msc4274.prefixs.gallery.stable
+
 /**
  * Matrix 侧协议类型与规范化快照。
  * 这里只声明适配器真正读写的字段；matrix-js-sdk 类实例不离开 client/。
@@ -38,6 +44,8 @@ export interface EncryptedFile {
 }
 
 export interface RoomMessageContent {
+  /** MSC4274 画廊：有序媒体项（每条与 m.image 等 content 同构，用 itemtype 标识） */
+  itemtypes?: Array<Record<string, unknown>>
   msgtype: string
   body?: string
   format?: 'org.matrix.custom.html' | string
@@ -167,11 +175,12 @@ export interface OutboundMedia {
 /**
  * 待发送的一条 m.room.message。
  * content 已由 translation 构造完整（body/formatted_body/mentions/relations）；
- * 带 media 时 sender 先上传再补 url/info 字段。
+ * media: 待上传媒体列表——单条时按对应 msgtype 构造 content，多条时要求 msgtype 为
+ * GALLERY_MSGTYPE 且 content.itemtypes 已有与 media 一一对应的项，sender 上传后填 url/info。
  */
 export interface OutboundEvent {
   content: Record<string, unknown>
-  media?: OutboundMedia
+  media?: OutboundMedia[]
 }
 
 export interface SendResult {

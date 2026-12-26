@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, test } from 'vitest'
 import { COMMAND_BLOCK } from '../../src/internal/commands.ts'
 import { defineMSC } from '../../src/msc/index.ts'
+import { msc4274 } from '../../src/msc/msc4274.ts'
 import { msc4391 } from '../../src/msc/msc4391.ts'
 
 describe('defineMSC', () => {
@@ -67,5 +68,14 @@ describe('MSC4391 定义', () => {
     assert.deepEqual(msc4391.parser({ [COMMAND_BLOCK]: block }), block)
     assert.equal(msc4391.parser({ 'm.bot.command': block }), undefined)
     assert.equal(msc4391.generator(block as any), block)
+  })
+})
+
+describe('msc4274', () => {
+  test('gallery 未稳定，prefix 选择 unstable 的 dm.filament.gallery', () => {
+    assert.equal(msc4274.id, 'MSC4274')
+    assert.equal(msc4274.stable, false)
+    assert.equal(msc4274.prefix.gallery, 'dm.filament.gallery')
+    assert.equal(msc4274.prefixs.gallery.stable, 'm.gallery')
   })
 })

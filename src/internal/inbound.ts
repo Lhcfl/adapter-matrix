@@ -1,14 +1,16 @@
 import { h, segment, type Universal } from '@satorijs/core'
 
-import type {
-  MatrixEvent,
-  MemberSnapshot,
-  RawRoomMessageEvent,
-  ReactionContent,
-  RedactionContent,
-  RoomMemberContent,
-  RoomMessageContent,
-  RoomSnapshot,
+import {
+  GALLERY_MSGTYPE,
+  GALLERY_STABLE_MSGTYPE,
+  type MatrixEvent,
+  type MemberSnapshot,
+  type RawRoomMessageEvent,
+  type ReactionContent,
+  type RedactionContent,
+  type RoomMemberContent,
+  type RoomMessageContent,
+  type RoomSnapshot,
 } from '../client/events.ts'
 import { readCommandBlock, renderCommandArguments } from './commands.ts'
 import { DM_GUILD_ID, HTML_FORMAT } from './constants.ts'
@@ -126,6 +128,30 @@ export function decodeMessageContent(
     case 'm.audio':
     case 'm.video':
       return mediaElement(content.msgtype, content, ctx.mediaUrl)
+    case GALLERY_MSGTYPE:
+    case GALLERY_STABLE_MSGTYPE: {
+      // MSC4274：caption（可富文本）+ 每项按 itemtype 解码为媒体元素
+      const parts: string[] = []
+      if (content.format === HTML_FORMAT && content.formatted_body) {
+        parts.push(
+          parseFormattedBody(content.formatted_body, {
+            ...(ctx.mediaUrl ? { resolveMediaUrl: ctx.mediaUrl } : {}),
+          }),
+        )
+      } else if (content.body?.trim()) {
+        parts.push(segment.escape(content.body ?? ''))
+      }
+      for (const item of Array.isArray(content.itemtypes) ? content.itemtypes : []) {
+        if (!item || typeof item !== 'object') continue
+        const itemtype = (item as { itemtype?: unknown }).itemtype
+        if (typeof itemtype !== 'string') continue
+        const segmentType = msgtypeToSegment(itemtype)
+        if (segmentType === 'file' && itemtype !== 'm.file') continue
+        const media = mediaElement(itemtype, item as unknown as RoomMessageContent, ctx.mediaUrl)
+        if (media) parts.push(media)
+      }
+      return parts.join('') || undefined
+    }
     default:
       return undefined
   }
