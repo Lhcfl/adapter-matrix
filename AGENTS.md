@@ -84,13 +84,13 @@ src/
 - 不 import `@satorijs/*`、koishi，不出现 Satori 类型/术语（`segment`、`h.Fragment`、`Universal.*`、`Session`、平台「消息」抽象）
 - 翻译层的中间产物与翻译逻辑不得落入 client：元素树的「发送计划/蓝图」不能定义或消费（如 `OutboundPlan`），「计划 → `m.room.message` content」的事件构造不得在 client 实现（sender 只发送已经构造好的 Matrix 事件）
 
-翻译（Satori 语言 → Matrix 语言）必须由 `bot/` + `translation/` 一步完成到「Matrix 事件」为止；client 只消费 Matrix 事件语言（`RoomMessageContent` 等），它负责的永远是 Matrix 域操作：事件发送、媒体上传（mxc）、队列串行、事务幂等。任何把 Satori 语义带进 client 的改动都会被拒绝。
+翻译（Satori 语言 → Matrix 语言）必须由 `bot/` + `internal/`（翻译部分）一步完成到「Matrix 事件」为止；client 只消费 Matrix 事件语言（`RoomMessageContent` 等），它负责的永远是 Matrix 域操作：事件发送、媒体上传（mxc）、队列串行、事务幂等。任何把 Satori 语义带进 client 的改动都会被拒绝。
 
 ## 渲染相关的硬约束
 
 `formatted_body` 是 HTML，客户端会折叠空白：
 
-- 文本里的 `\n` 必须转成 `<br/>`（`translation/elements.ts` 的 `ElementsRenderer.text()` 里做），否则多行消息在客户端显示成一整段
+- 文本里的 `\n` 必须转成 `<br/>`（`internal/elements.ts` 的 `ElementsRenderer.text()` 里做），否则多行消息在客户端显示成一整段
 - `<pre>` 内例外：那里保留字面换行（`preDepth` 计数控制），否则会出现双倍换行
 - `br` 元素在 body 里是 `\n`、在 html 里是 `<br/>`
 - `body` 侧是 markdown 风格的降级文本，`html` 侧是真 HTML；两边各自独立渲染两遍，别一边拼两个缓冲
@@ -120,12 +120,12 @@ src/
 11. **传给 `createClient` 的 logger 盖不住模块级 logger**。matrix-js-sdk 内部的 `logger` 默认 DEBUG 直写 console，`client/logger.ts` 顶部已把根 logger 和 `getChild()` 压到 `warn`。
 12. **同一个房间的出站操作必须串行**：`client/sender.ts` 按房间 FIFO 排队，不同房间并行；媒体先全部上传成功再发事件，上传失败不发任何消息；发送阶段部分失败保留已成功 id 并返回错误。
 13. **状态缓存只归 `client/rooms.ts` / `client/dms.ts`**：所有状态事件（包括离线 sync 的 state 段、非时间线事件）都要调用 `rooms.applyStateEvent()`；首次同步历史用 `ignoreBefore` 屏蔽；`limited`/TimelineReset 要 `rooms.invalidate()`。不要每条消息各拉一次成员。
-14. **`baseDraft` / 翻译是纯函数**：quote 解析、成员信息、房间快照必须由 Adapter/Bot 在调用 translation 前从 client 取齐；translation 内不联网、不读缓存。
+14. **`baseDraft` / 翻译是纯函数**：quote 解析、成员信息、房间快照必须由 Adapter/Bot 在调用 internal 翻译前从 client 取齐；翻译函数内不联网、不读缓存。
 
 ## 测试约定
 
 - 测试框架用 **Vitest**（`vitest.config.ts`）；单测断言可用 `node:assert/strict`，真实服务器集成测试用 Vitest hooks + `expect`。不要写一次性测试脚本，所有验证都进 `test/`。
-- 测试目录结构与 `src/` 对齐：`test/client/*.test.ts` 对应 `src/client/`，`test/translation/*.test.ts` 对应 `src/translation/`；改渲染、解码、验证、缓存或发送行为必须补对应测试
+- 测试目录结构与 `src/` 对齐：`test/client/*.test.ts` 对应 `src/client/`，`test/internal/*.test.ts` 对应 `src/internal/`；改渲染、解码、验证、缓存或发送行为必须补对应测试
 - 真实 homeserver 测试在 `test/client/index.test.ts`，全部由配置门控：优先用 `MATRIX_TEST_ACCOUNT_FILE`（JSON：`id`/`token`/`password`/`recoveryKey`，本地文件 `dev_account.json` 已 gitignore）或 `MATRIX_TEST_HOMESERVER` + `MATRIX_TEST_USER_ID` + `MATRIX_TEST_ACCESS_TOKEN` + 密码模式 `MATRIX_TEST_PASSWORD`/`MATRIX_TEST_RECOVERY_KEY`。缺配置跳过，不伪造通过
 - 真实服务器测试会创建临时房间并在 `afterAll` leave+forget；密码模式产生的新设备通过登录密码完成 UIA 后调用 `DELETE /devices/{id}` 删除，并在清理阶段核对设备列表回到基线、临时目录删除；测试过程中不得打印 token/密码/恢复密钥
 - 单测不触发真实网络/重试等待（注入 stub、`sleep`、固定 id）；验证 crypto 快照/回放用离线 `fake-indexeddb` 测试，不启动真实 homeserver
