@@ -1,85 +1,69 @@
-import {
-  Adapter,
-  Bot,
-  Context,
-  h,
-  HTTP,
-  Schema,
-  type Universal,
-} from '@satorijs/core'
+import { Bot, type Context, h, MessageEncoder, type segment, type Universal } from '@satorijs/core'
 
-import { MatrixConnection } from './connection.ts'
-import { MessageRecorder } from './debug.ts'
-import {
-  COMMAND_DESCRIPTION_EVENT,
-  commandStateKey,
-  encodeCommandDescription,
-  type CommandDescriptionContent,
-} from './msc4391.ts'
-import {
-  decodeChannel,
-  decodeGuild,
-  decodeInvite,
-  decodeMember,
-  decodeMessage,
-  decodeUser,
-  dispatchEvent,
-} from './decoder.ts'
-import { MatrixMessageEncoder } from './encoder.ts'
-import { MatrixRenderer } from './renderer.ts'
+import { MatrixAdapter } from './adapter.ts'
 import type {
   MatrixEvent,
-  PowerLevels,
-  RoomAvatarContent,
-  RoomCreateContent,
+  MemberSnapshot,
+  OutboundPlan,
+  RawRoomMessageEvent,
   RoomMemberContent,
   RoomMessageContent,
-  RoomNameContent,
-  SpaceChildContent,
-} from './types.ts'
+  RoomSnapshot,
+} from './client/events.ts'
+import { MatrixService } from './client/index.ts'
+import { emptyRoomSnapshot, powerLevelOf } from './client/rooms.ts'
+import type { MatrixConfig } from './config.ts'
+import { MatrixConfigSchema } from './config.ts'
+import {
+  COMMAND_DESCRIPTION_EVENT,
+  type CommandDescriptionContent,
+  commandStateKey,
+  encodeCommandDescription,
+} from './translation/commands.ts'
+import { DM_GUILD_ID } from './translation/constants.ts'
+import {
+  buildChannel,
+  buildDmGuild,
+  buildGuild,
+  buildMember,
+  buildUser,
+  type EntityContext,
+} from './translation/entities.ts'
+import { buildFallbackQuote, buildQuotedMessage, type InboundDraft, translateEvent } from './translation/inbound.ts'
+import { planMessage } from './translation/outbound.ts'
 
-export interface MatrixConfig extends HTTP.Config {
-  homeserverUrl: string
-  accessToken: string
-  /** 保存 sync token 的目录；不填则只用内存存储（每次重启都会重新同步） */
-  dataDir?: string
-  /** 收到邀请后自动进房 */
-  autoJoin?: boolean
-  /** 调试用：把收到的每条消息以 JSONL 追加到该文件（内容含消息正文） */
-  debugLog?: string
-  /** MSC4391：把命令描述作为状态事件发布到房间（会在房间里写状态事件） */
-  advertiseCommands?: boolean
-  /** 只在这些房间里发布命令描述（留空 = 所有已加入房间），便于灰度验证 */
-  advertiseCommandsRooms?: string[]
+export class MatrixMessageEncoder<C extends Context = Context> extends MessageEncoder<C, MatrixBot<C>> {
+  private elements: segment[] = []
+
+  async visit(element: segment) {
+    this.elements.push(element)
+  }
+
+  async flush() {
+    const elements = this.elements
+    this.elements = []
+    let plan: OutboundPlan
+    try {
+      plan = planMessage(elements)
+    } catch (error) {
+      this.errors.push(error as Error)
+      return
+    }
+
+    try {
+      const result = await this.bot.service.sendPlan(this.channelId, plan)
+      for (const error of result.errors) this.errors.push(error)
+      const contents: string[] = []
+      if (plan.text) contents.push(plan.text.body)
+      for (const media of plan.media) contents.push(`<${media.msgtype.slice(2)}/>`)
+      result.ids.forEach((id, index) => {
+        this.results.push({ id, content: contents[index] ?? '' })
+      })
+    } catch (error) {
+      this.errors.push(error as Error)
+    }
+  }
 }
-
-/** cordis 通过 `plugin.Config` 做配置校验，所以这里用 static 而不是 TS namespace */
-export const MatrixConfigSchema: Schema<MatrixConfig> = Schema.intersect([
-  HTTP.createConfig('https://matrix.example.org'),
-  Schema.object({
-    homeserverUrl: Schema.string()
-      .description('Homeserver 地址，例如 `https://matrix.example.org`。')
-      .required(),
-    accessToken: Schema.string()
-      .description('机器人的 access token。')
-      .role('secret')
-      .required(),
-    dataDir: Schema.string()
-      .description('保存 sync token 与房间缓存的目录。留空则使用内存存储。'),
-    autoJoin: Schema.boolean()
-      .description('收到邀请后自动加入房间。')
-      .default(true),
-    debugLog: Schema.string()
-      .description('调试用：把收到的消息以 JSONL 追加到该文件。'),
-    advertiseCommands: Schema.boolean()
-      .description('按 MSC4391 把命令描述作为房间状态事件发布。')
-      .default(false),
-    advertiseCommandsRooms: Schema.array(Schema.string())
-      .description('只在这些房间发布命令描述（留空 = 所有已加入房间）。')
-      .role('table'),
-      
-  }),
-]) as any
 
 export class MatrixBot<C extends Context = Context> extends Bot<C, MatrixConfig> {
   // MatrixBot 比基类多出字段，构造签名逆变检查过不去，只能显式收窄
@@ -87,108 +71,250 @@ export class MatrixBot<C extends Context = Context> extends Bot<C, MatrixConfig>
   static Config = MatrixConfigSchema
   static inject = ['http']
 
-  connection: MatrixConnection
+  service!: MatrixService
   /** 早于该时间戳的事件一律忽略，避免重启后回放历史消息 */
   ignoreBefore = 0
   /** MSC4391 命令描述：state_key -> content */
   private commandDescriptions = new Map<string, CommandDescriptionContent>()
   /** 已发布过的内容，避免每个房间重复发同样的状态事件 */
   private publishedDescriptions = new Map<string, Map<string, string>>()
-  /** 已处理过的邀请，避免「sync 事件」和「启动补拉」重复处理 */
-  private handledInvites = new Set<string>()
-  /** displayname 不长变，缓存一分钟足够，也避免每条消息都拉 /state */
-  private static readonly MEMBER_CACHE_TTL = 60_000
+  /** 待处理邀请的发送者与是否直接对话；用于接受邀请后登记 m.direct */
+  private pendingInvites = new Map<string, { sender: string; isDirect: boolean }>()
+  private mediaRouteDispose?: () => boolean
 
   constructor(ctx: C, config: MatrixConfig) {
     super(ctx, config, 'matrix')
-    const homeserverUrl = config.homeserverUrl.replace(/\/+$/, '')
-    this.connection = new MatrixConnection(
-      MatrixConnection.createClient(homeserverUrl, config.accessToken, config.dataDir),
-      homeserverUrl,
-      this.logger,
-    )
     ctx.plugin(MatrixAdapter, this)
   }
 
   async initialize(callback: (bot: this) => Promise<void>) {
-    await this.getLogin()
-    const storage = this.connection.client.storageProvider
-    if (!storage.getSyncToken()) {
-      // 首次同步会拿到一段时间的历史消息，跳过它们
-      this.ignoreBefore = Date.now()
-    }
+    this.service = await MatrixService.create({
+      homeserverUrl: this.config.homeserverUrl,
+      auth: {
+        ...(this.config.accessToken !== undefined ? { accessToken: this.config.accessToken } : {}),
+        ...(this.config.userId !== undefined ? { userId: this.config.userId } : {}),
+        ...(this.config.password !== undefined ? { password: this.config.password } : {}),
+        ...(this.config.recoveryKey !== undefined ? { recoveryKey: this.config.recoveryKey } : {}),
+        ...(this.config.dataDir !== undefined ? { dataDir: this.config.dataDir } : {}),
+      },
+      logger: this.logger,
+      loadResource: async (src) => {
+        if (src.startsWith('mxc://')) {
+          const { data, type } = await this.service.download(src)
+          return { data, ...(type ? { type } : {}) }
+        }
+        const result = await this.ctx.http.file(src)
+        const data = result.data instanceof Uint8Array ? result.data : new Uint8Array(result.data as ArrayBuffer)
+        return {
+          data,
+          ...(result.type ? { type: result.type } : {}),
+          ...(result.filename ? { filename: result.filename } : {}),
+        }
+      },
+    })
+    // 先占位 user id，让内部媒体代理 URL 在生成头像地址前拿得到 selfId
+    this.user = { id: this.service.userId, name: this.service.userId } as Universal.User
+    this.setupMediaRoute()
+    const profile = await this.service.getProfile(this.service.userId)
+    this.user = buildUser(this.service.userId, profile, this.entities())
     await callback(this)
-    this.logger.debug('connected to %c', this.userId)
+    this.ignoreBefore = this.service.sync.getIgnoreBefore()
+    this.logger.debug('connected to %s', this.userId)
     this.online()
   }
 
+  private setupMediaRoute(): void {
+    if (this.mediaRouteDispose) return
+    this.mediaRouteDispose = this.defineInternalRoute('/media', async ({ method, query }) => {
+      if (method.toUpperCase() !== 'GET') return { status: 405 }
+      const mxc = query.get('mxc')
+      if (!mxc?.startsWith('mxc://')) return { status: 400 }
+      try {
+        const { data, type } = await this.service.download(mxc)
+        const body = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer
+        return { status: 200, body, headers: new Headers({ 'content-type': type }) }
+      } catch (error) {
+        this.logger.warn('failed to proxy media %s: %s', mxc, (error as Error)?.message ?? error)
+        return { status: 502 }
+      }
+    })
+    this.service.setMediaProxyBuilder((mxc) => this.getInternalUrl('/media', { mxc }))
+  }
+
+  disposeMediaRoute(): void {
+    this.mediaRouteDispose?.()
+    this.mediaRouteDispose = undefined
+    this.service?.setMediaProxyBuilder(undefined)
+  }
+
+  isBotUser(userId: string): boolean {
+    return this.ctx.bots.some((other) => other.userId === userId || other.selfId === userId)
+  }
+
+  entities(powerLevel?: number): EntityContext {
+    return {
+      resolveMediaUrl: (mxc) => this.service.mediaUrl(mxc),
+      isBot: (userId) => this.isBotUser(userId),
+      ...(powerLevel !== undefined ? { powerLevel } : {}),
+    }
+  }
+
   async getLogin(): Promise<Universal.Login> {
-    const userId = await this.connection.userId
-    const profile = await this.connection.getProfile(userId)
-    this.user = decodeUser(this, userId, profile)
+    if (!this.service) throw new Error('Matrix bot is not initialized')
+    const profile = await this.service.getProfile(this.service.userId)
+    this.user = buildUser(this.service.userId, profile, this.entities())
     return this.toJSON()
   }
 
   // #region 消息
 
+  async roomSnapshotOrFallback(roomId: string): Promise<RoomSnapshot> {
+    try {
+      return await this.service.getRoomSnapshot(roomId)
+    } catch (error) {
+      this.logger.debug('failed to fetch room state for %s: %s', roomId, (error as Error)?.message ?? error)
+      return emptyRoomSnapshot(roomId, this.service.isDirect(roomId))
+    }
+  }
+
+  async memberOrUndefined(roomId: string, userId: string): Promise<MemberSnapshot | undefined> {
+    try {
+      return await this.service.getMember(roomId, userId)
+    } catch (error) {
+      this.logger.debug('failed to fetch member %s in %s: %s', userId, roomId, (error as Error)?.message ?? error)
+      return undefined
+    }
+  }
+
+  private async resolveQuote(roomId: string, content: RoomMessageContent): Promise<Universal.Message | undefined> {
+    const lookup = await this.service.lookupQuote(roomId, content)
+    if (!lookup) return undefined
+    if (lookup.event) {
+      const member = await this.memberOrUndefined(roomId, lookup.event.sender)
+      const quoted = buildQuotedMessage(lookup.event as RawRoomMessageEvent, {
+        mediaUrl: (mxc) => this.service.mediaUrl(mxc),
+        isBot: (userId) => this.isBotUser(userId),
+        ...(member ? { member } : {}),
+      })
+      if (quoted) return quoted
+    }
+    return buildFallbackQuote(lookup.eventId, lookup.fallbackUserId)
+  }
+
+  private async decodeEventMessage(
+    roomId: string,
+    event: MatrixEvent<any>,
+    withQuote: boolean,
+  ): Promise<Universal.Message | undefined> {
+    if (event.type !== 'm.room.message') return undefined
+    const member = await this.memberOrUndefined(roomId, event.sender)
+    const message = buildQuotedMessage(event as RawRoomMessageEvent, {
+      mediaUrl: (mxc) => this.service.mediaUrl(mxc),
+      isBot: (userId) => this.isBotUser(userId),
+      ...(member ? { member } : {}),
+    })
+    if (!message) return undefined
+    if (withQuote) {
+      const content = event.content as RoomMessageContent
+      if (content?.['m.relates_to']?.['m.in_reply_to']?.event_id) {
+        message.quote = await this.resolveQuote(roomId, content)
+      }
+    }
+    return message
+  }
+
+  async translateRoomEvent(roomId: string, event: MatrixEvent<any>): Promise<InboundDraft | undefined> {
+    if (event.type === 'm.room.encrypted') {
+      this.logger.debug('ignoring encrypted event in %s (E2EE chat not supported)', roomId)
+      return undefined
+    }
+    const room = await this.roomSnapshotOrFallback(roomId)
+    const isDirect = this.service.isDirect(roomId)
+    const senderMember = await this.memberOrUndefined(roomId, event.sender)
+    let targetMember: MemberSnapshot | undefined
+    if (event.type === 'm.room.member' && event.state_key) {
+      targetMember = await this.memberOrUndefined(roomId, event.state_key)
+    }
+    let quoted: Universal.Message | undefined
+    if (event.type === 'm.room.message' && !room.isSpace) {
+      const content = event.content as RoomMessageContent
+      if (content?.['m.relates_to']?.['m.in_reply_to']?.event_id) {
+        quoted = await this.resolveQuote(roomId, content)
+      }
+    }
+    return translateEvent({
+      selfUserId: this.service.userId,
+      roomId,
+      event,
+      room,
+      ...(senderMember ? { senderMember } : {}),
+      ...(targetMember ? { targetMember } : {}),
+      isDirect,
+      mediaUrl: (mxc) => this.service.mediaUrl(mxc),
+      isBot: (userId) => this.isBotUser(userId),
+      ...(quoted ? { quoted } : {}),
+    })
+  }
+
   async getMessage(channelId: string, messageId: string): Promise<Universal.Message> {
-    const event = await this.connection.event(channelId, messageId)
-    const message = await decodeMessage(this, event as unknown as MatrixEvent<RoomMessageContent>)
+    const event = await this.service.fetchEvent(channelId, messageId)
+    const message = await this.decodeEventMessage(channelId, event, true)
     if (!message) throw new Error(`unsupported message: ${messageId}`)
     return message
   }
 
-  async getMessageList(channelId: string, next?: string, direction: Universal.Direction = 'before', limit?: number, order: Universal.Order = 'asc') {
+  async getMessageList(
+    channelId: string,
+    next?: string,
+    direction: Universal.Direction = 'before',
+    limit?: number,
+    order: Universal.Order = 'asc',
+  ) {
     const dir = direction === 'after' ? 'f' : 'b'
-    const response = await this.connection.messages(channelId, { from: next, dir, limit })
-    // 注意 filter 要在 await 之后：.map() 返回的是 Promise，全部是 truthy，
-    // 先 filter 等于没过滤。decodeMessage 对非消息事件（成员、状态、redaction 等）返回
-    // undefined，直接塞进 data 会让调用方在 page.data[i].timestamp 上炸掉。
-    const decoded = await Promise.all(
-      (response.chunk ?? []).map((event) => decodeMessage(this, { room_id: channelId, ...event })),
-    )
+    const response = await this.service.messages(channelId, { from: next, dir, limit })
+    // 注意 filter 必须在 await 之后：.map() 返回 Promise，全是 truthy，先 filter 等于没过滤
+    const decoded = await Promise.all(response.chunk.map((event) => this.decodeEventMessage(channelId, event, false)))
     const data = decoded.filter((message): message is Universal.Message => Boolean(message))
-    // Matrix 的 chunk 顺序与 dir 一致：dir=b 时是最新在前
-    data.reverse()
-    if (order === 'desc') data.reverse()
-    return { data: data as Universal.Message[], prev: response.start, next: response.end }
+    // 服务器 chunk 与 dir 同序：dir=b 最新在前，dir=f 最旧在前；输出按 order 排
+    const needReverse = order === 'asc' ? dir === 'b' : dir === 'f'
+    if (needReverse) data.reverse()
+    return { data, prev: response.start, next: response.end }
+  }
+
+  private async sendPlanOrThrow(plan: OutboundPlan, channelId: string): Promise<string[]> {
+    const result = await this.service.sendPlan(channelId, plan)
+    if (result.errors.length) {
+      throw result.errors.length === 1 ? result.errors[0] : new AggregateError(result.errors)
+    }
+    return result.ids
   }
 
   async editMessage(channelId: string, messageId: string, content: h.Fragment) {
-    const renderer = new MatrixRenderer()
-    await renderer.render(h.normalize(content))
-    const rendered = renderer.result()
-    if (rendered.media.length) throw new Error("can't edit a message into a media message")
-    await this.connection.sendMessage(channelId, {
-      body: rendered.body,
-      html: rendered.html,
-      mentions: rendered.mentions,
-      mentionRoom: rendered.mentionRoom,
-      replaceOf: messageId,
-    })
+    const plan = planMessage(h.normalize(content), { editOf: messageId })
+    await this.sendPlanOrThrow(plan, channelId)
   }
 
   async deleteMessage(channelId: string, messageId: string) {
-    await this.connection.redact(channelId, messageId)
+    await this.service.redact(channelId, messageId)
   }
 
   async createReaction(channelId: string, messageId: string, emojiId: string) {
-    await this.connection.react(channelId, messageId, emojiId)
+    await this.service.react(channelId, messageId, emojiId)
   }
 
   async deleteReaction(channelId: string, messageId: string, emojiId: string) {
-    await this.connection.unreact(channelId, messageId, emojiId)
+    await this.service.unreact(channelId, messageId, emojiId)
   }
 
   async createUpload(...uploads: Universal.Upload[]): Promise<string[]> {
-    return Promise.all(uploads.map(async (upload) => {
-      return this.connection.upload({
-        data: new Uint8Array(upload.data as ArrayBuffer),
-        type: upload.type || 'application/octet-stream',
-        filename: upload.filename,
-        msgtype: 'm.file',
-      })
-    }))
+    return Promise.all(
+      uploads.map(async (upload) => {
+        const data = upload.data instanceof Uint8Array ? upload.data : new Uint8Array(upload.data as ArrayBuffer)
+        const mxc = await this.service.upload(data, upload.type || 'application/octet-stream', upload.filename)
+        // 返回 Satori 可用的内部代理地址；直接用 mxc:// 时 ctx.http.file 取不到
+        return this.service.mediaUrl(mxc) ?? mxc
+      }),
+    )
   }
 
   // #endregion
@@ -196,146 +322,202 @@ export class MatrixBot<C extends Context = Context> extends Bot<C, MatrixConfig>
   // #region 用户与房间
 
   async getUser(userId: string): Promise<Universal.User> {
-    const profile = await this.connection.getProfile(userId)
-    return decodeUser(this, userId, profile)
+    const profile = await this.service.getProfile(userId)
+    return buildUser(userId, profile, this.entities())
   }
 
   async getFriendList(): Promise<Universal.List<Universal.Friend>> {
-    // Matrix 没有好友模型，直接返回所有 DM 房间的对手方
-    const rooms = await this.connection.joinedRooms()
     const data: Universal.Friend[] = []
-    for (const roomId of rooms) {
-      if (!this.connection.isDirect(roomId)) continue
-      const members = await this.connection.members(roomId)
-      for (const userId of Object.keys(members)) {
-        if (userId === this.userId || members[userId]?.membership !== 'join') continue
-        data.push({ user: decodeUser(this, userId), nick: members[userId]?.displayname })
+    const seen = new Set<string>()
+    const joined = new Set(await this.service.refreshJoinedRoomIds())
+    for (const roomId of this.service.getDirectRoomIds()) {
+      if (!joined.has(roomId)) continue
+      let members: MemberSnapshot[]
+      try {
+        members = await this.service.getMembers(roomId)
+      } catch {
+        continue
+      }
+      for (const member of members) {
+        if (member.userId === this.service.userId || member.membership !== 'join') continue
+        if (seen.has(member.userId)) continue
+        seen.add(member.userId)
+        data.push({
+          user: buildUser(
+            member.userId,
+            {
+              ...(member.displayname ? { displayname: member.displayname } : {}),
+              ...(member.avatarUrl ? { avatar_url: member.avatarUrl } : {}),
+            },
+            this.entities(),
+          ),
+          ...(member.displayname ? { nick: member.displayname } : {}),
+        })
       }
     }
     return { data }
   }
 
-  private async roomName(roomId: string) {
-    const content = (await this.connection.stateEvent(roomId, 'm.room.name')) as RoomNameContent | undefined
-    return content?.name
-  }
-
-  private async roomAvatar(roomId: string) {
-    const content = (await this.connection.stateEvent(roomId, 'm.room.avatar')) as RoomAvatarContent | undefined
-    return content?.url
-  }
-
-  /** 房间成员状态缓存：消息事件里要拿 displayname，不能每条消息都拉一次 /state */
-  private memberCache = new Map<string, { at: number; members: Record<string, RoomMemberContent> }>()
-
-  /** 成员信息变了就把缓存废掉，下次消息重新拉（同一房间最多每分钟一次） */
-  invalidateMembers(roomId: string) {
-    this.memberCache.delete(roomId)
-  }
-
-  /** 取某个用户在该房间的成员事件内容；拿不到就返回 undefined，不抛错 */
-  async resolveMember(roomId: string, userId: string): Promise<RoomMemberContent | undefined> {
-    const cached = this.memberCache.get(roomId)
-    if (cached && Date.now() - cached.at < MatrixBot.MEMBER_CACHE_TTL) return cached.members[userId]
-    const members: Record<string, RoomMemberContent> = await this.connection
-      .members(roomId)
-      .catch(() => ({}))
-    this.memberCache.set(roomId, { at: Date.now(), members })
-    return members[userId]
-  }
-
   async getGuild(guildId: string): Promise<Universal.Guild> {
-    const [name, avatar] = await Promise.all([this.roomName(guildId), this.roomAvatar(guildId)])
-    return decodeGuild(this, guildId, name, avatar)
+    if (guildId === DM_GUILD_ID) return buildDmGuild()
+    const room = await this.roomSnapshotOrFallback(guildId)
+    return buildGuild(room, this.entities())
   }
 
   async getGuildList(): Promise<Universal.List<Universal.Guild>> {
-    const rooms = await this.connection.joinedRooms()
+    const joined = await this.service.refreshJoinedRoomIds()
+    const roomIds = joined.filter((roomId) => !this.service.isDirect(roomId))
     const data = await Promise.all(
-      rooms
-        .filter((roomId) => !this.connection.isDirect(roomId))
-        .map((roomId) => this.getGuild(roomId)),
+      roomIds.map(async (roomId) => buildGuild(await this.roomSnapshotOrFallback(roomId), this.entities())),
     )
+    data.push(buildDmGuild())
     return { data }
   }
 
   async getChannel(channelId: string): Promise<Universal.Channel> {
-    return decodeChannel(this, channelId, await this.roomName(channelId))
+    if (channelId === DM_GUILD_ID) throw new Error(`DM is a guild, not a channel: ${channelId}`)
+    const room = await this.roomSnapshotOrFallback(channelId)
+    return buildChannel(room, this.entities())
   }
 
   async getChannelList(guildId: string): Promise<Universal.List<Universal.Channel>> {
-    // Matrix 里「频道」只有 space 的子房间这一层关系
-    const state = await this.connection.state(guildId)
-    const children = (state as any[])
-      .filter((event) => event.type === 'm.space.child')
-      .map((event) => event.state_key as string)
-    const joined = new Set(await this.connection.joinedRooms())
-    const targets = children.length ? children.filter((id) => joined.has(id)) : []
-    if (!targets.length) return { data: [await this.getChannel(guildId)] }
-    const data = await Promise.all(targets.map((id) => this.getChannel(id)))
-    return { data }
+    if (guildId === DM_GUILD_ID) {
+      const joined = await this.service.refreshJoinedRoomIds()
+      const data: Universal.Channel[] = []
+      for (const roomId of joined) {
+        if (!this.service.isDirect(roomId)) continue
+        const room = await this.roomSnapshotOrFallback(roomId)
+        data.push(buildChannel({ ...room, isDirect: true }, this.entities()))
+      }
+      return { data }
+    }
+    const room = await this.roomSnapshotOrFallback(guildId)
+    if (room.isSpace) {
+      const joined = new Set(await this.service.refreshJoinedRoomIds())
+      const data: Universal.Channel[] = []
+      for (const child of room.spaceChildren) {
+        if (!joined.has(child.roomId)) continue
+        const childRoom = await this.roomSnapshotOrFallback(child.roomId)
+        data.push(buildChannel({ ...childRoom, isDirect: false }, this.entities()))
+      }
+      return { data }
+    }
+    return { data: [buildChannel(room, this.entities())] }
   }
 
   async isSpace(roomId: string): Promise<boolean> {
-    const content = (await this.connection.stateEvent(roomId, 'm.room.create')) as RoomCreateContent | undefined
-    return content?.type === 'm.space'
+    return this.service.isSpace(roomId)
   }
 
-  async getSpaceChildren(roomId: string): Promise<{ roomId: string; content: SpaceChildContent }[]> {
-    const state = await this.connection.state(roomId)
-    return (state as any[])
-      .filter((event) => event.type === 'm.space.child')
-      .map((event) => ({ roomId: event.state_key, content: event.content }))
+  async getSpaceChildren(roomId: string): Promise<{ roomId: string; content: Record<string, unknown> }[]> {
+    const children = await this.service.getSpaceChildren(roomId)
+    return children.map((child) => ({
+      roomId: child.roomId,
+      content: {
+        ...(child.via.length ? { via: child.via } : {}),
+        ...(child.order !== undefined ? { order: child.order } : {}),
+        ...(child.suggested !== undefined ? { suggested: child.suggested } : {}),
+      },
+    }))
   }
 
   async getGuildMemberList(guildId: string): Promise<Universal.List<Universal.GuildMember>> {
+    if (guildId === DM_GUILD_ID) {
+      const data: Universal.GuildMember[] = []
+      const seen = new Set<string>()
+      const joined = new Set(await this.service.refreshJoinedRoomIds())
+      for (const roomId of this.service.getDirectRoomIds()) {
+        if (!joined.has(roomId)) continue
+        let members: MemberSnapshot[]
+        let levels = {}
+        try {
+          ;[members, levels] = await Promise.all([this.service.getMembers(roomId), this.service.getPowerLevels(roomId)])
+        } catch {
+          continue
+        }
+        for (const member of members) {
+          if (member.membership !== 'join' || seen.has(member.userId)) continue
+          seen.add(member.userId)
+          data.push(buildMember(member, this.entities(powerLevelOf(levels, member.userId))))
+        }
+      }
+      return { data }
+    }
     const [members, levels] = await Promise.all([
-      this.connection.members(guildId),
-      this.connection.powerLevels(guildId),
+      this.service.getMembers(guildId),
+      this.service.getPowerLevels(guildId).catch(() => ({})),
     ])
-    const data = Object.entries(members)
-      .filter(([, content]) => content.membership === 'join')
-      .map(([userId, content]) => ({
-        ...decodeMember(this, userId, content),
-        roles: [{ id: String(powerLevelOf(levels, userId)) }],
-      }))
-    return { data }
+    return {
+      data: members
+        .filter((member) => member.membership === 'join')
+        .map((member) => buildMember(member, this.entities(powerLevelOf(levels, member.userId)))),
+    }
   }
 
   async getGuildMember(guildId: string, userId: string): Promise<Universal.GuildMember> {
-    const members = await this.connection.members(guildId)
-    const content = members[userId]
-    if (!content) throw new Error(`member not found: ${userId}`)
-    return decodeMember(this, userId, content)
+    if (guildId === DM_GUILD_ID) {
+      const joined = new Set(await this.service.refreshJoinedRoomIds())
+      for (const roomId of this.service.getDirectRoomIds()) {
+        if (!joined.has(roomId)) continue
+        const member = await this.service.getMember(roomId, userId).catch(() => undefined)
+        if (member?.membership === 'join') return buildMember(member, this.entities())
+      }
+      throw new Error(`member not found: ${userId}`)
+    }
+    const [member, levels] = await Promise.all([
+      this.service.getMember(guildId, userId),
+      this.service.getPowerLevels(guildId).catch(() => ({})),
+    ])
+    if (!member) throw new Error(`member not found: ${userId}`)
+    return buildMember(member, this.entities(powerLevelOf(levels, userId)))
   }
 
   async kickGuildMember(guildId: string, userId: string, permanent = false) {
-    if (permanent) await this.connection.ban(guildId, userId)
-    else await this.connection.kick(guildId, userId)
+    if (permanent) await this.service.ban(guildId, userId)
+    else await this.service.kick(guildId, userId)
   }
 
-  /** Matrix 没有静音，把对方权限压到 events_default 以下即可 */
+  /** Matrix 没有临时静音，把对方权限压到 events_default 以下即可 */
   async muteGuildMember(guildId: string, userId: string) {
-    await this.connection.client.setUserPowerLevel(userId, guildId, -1)
+    await this.service.setPowerLevel(guildId, userId, -1)
   }
 
   // #endregion
 
-  // #region 房间管理
+  // #region 邀请与房间管理
 
-  /** 处理一个邀请：autoJoin 时自动进房，同时派发 guild-request 事件 */
-  acceptInvite(roomId: string, event: MatrixEvent<RoomMemberContent>) {
-    if (this.handledInvites.has(roomId)) return
-    this.handledInvites.add(roomId)
+  recordInvite(roomId: string, event: MatrixEvent<RoomMemberContent>): void {
+    this.pendingInvites.set(roomId, {
+      sender: event.sender,
+      isDirect: Boolean(event.content?.is_direct),
+    })
+  }
 
-    const session = decodeInvite(this, roomId, event)
-    if (this.config.autoJoin) {
-      this.connection.join(roomId).catch((error) => {
-        this.logger.warn('failed to join %s: %s', roomId, error)
+  async acceptInvite(roomId: string): Promise<void> {
+    const info = this.pendingInvites.get(roomId)
+    await this.service.acceptInvite(roomId)
+    this.pendingInvites.delete(roomId)
+    if (info?.isDirect && info.sender) {
+      await this.service.addDirectRoom(info.sender, roomId).catch((error) => {
+        this.logger.warn('failed to mark %s as direct: %s', roomId, (error as Error)?.message ?? error)
       })
     }
-    session.setInternal('matrix', event)
-    this.dispatch(session)
+  }
+
+  async rejectInvite(roomId: string): Promise<void> {
+    this.pendingInvites.delete(roomId)
+    await this.service.declineInvite(roomId)
+  }
+
+  async handleGuildRequest(guildId: string, approve: boolean, _comment?: string) {
+    if (approve) await this.acceptInvite(guildId)
+    else await this.rejectInvite(guildId)
+  }
+
+  async createDirectChannel(userId: string): Promise<Universal.Channel> {
+    const roomId = await this.service.createDm(userId)
+    const room = await this.roomSnapshotOrFallback(roomId)
+    return buildChannel({ ...room, isDirect: true }, this.entities())
   }
 
   // #region MSC4391 命令描述
@@ -347,13 +529,13 @@ export class MatrixBot<C extends Context = Context> extends Bot<C, MatrixConfig>
     for (const command of commands) {
       if (command.name.includes('.')) continue
       for (const description of encodeCommandDescription(command)) {
-        descriptions.set(commandStateKey(description.command, this.userId!), description)
+        descriptions.set(commandStateKey(description.command, this.service.userId), description)
       }
     }
     this.commandDescriptions = descriptions
     const targets = this.config.advertiseCommandsRooms?.length
       ? this.config.advertiseCommandsRooms
-      : await this.connection.joinedRooms()
+      : await this.service.refreshJoinedRoomIds()
     for (const roomId of targets) {
       await this.publishCommandDescriptions(roomId)
     }
@@ -372,10 +554,10 @@ export class MatrixBot<C extends Context = Context> extends Bot<C, MatrixConfig>
     this.publishedDescriptions.set(roomId, published)
 
     // 先确认有权限写状态事件，避免每个房间都撞一次 M_FORBIDDEN
-    const levels = await this.connection.powerLevels(roomId).catch(() => undefined)
+    const levels = await this.service.getPowerLevels(roomId).catch(() => undefined)
     if (levels) {
       const required = levels.events?.[COMMAND_DESCRIPTION_EVENT] ?? levels.state_default ?? 50
-      const mine = levels.users?.[this.userId!] ?? levels.users_default ?? 0
+      const mine = levels.users?.[this.service.userId] ?? levels.users_default ?? 0
       if (mine < required) {
         this.logger.debug('skip command descriptions in %s: power level %d < %d', roomId, mine, required)
         return
@@ -386,12 +568,19 @@ export class MatrixBot<C extends Context = Context> extends Bot<C, MatrixConfig>
       const serialized = JSON.stringify(content)
       if (published.get(stateKey) === serialized) continue
       try {
-        await this.connection.sendStateEvent(roomId, COMMAND_DESCRIPTION_EVENT, stateKey, content as unknown as Record<string, unknown>)
+        await this.service.sendStateEvent(
+          roomId,
+          COMMAND_DESCRIPTION_EVENT,
+          stateKey,
+          content as unknown as Record<string, unknown>,
+        )
         published.set(stateKey, serialized)
       } catch (error: any) {
         this.logger.debug(
           'failed to publish command description %s in %s: %s',
-          content.command, roomId, error?.errcode ?? error,
+          content.command,
+          roomId,
+          error?.errcode ?? error,
         )
         // 通常是没权限，别为每个命令都打一遍
         break
@@ -400,116 +589,4 @@ export class MatrixBot<C extends Context = Context> extends Bot<C, MatrixConfig>
   }
 
   // #endregion
-
-  async createDirectChannel(userId: string): Promise<Universal.Channel> {
-    const roomId = await this.connection.createDm(userId)
-    return decodeChannel(this, roomId, userId)
-  }
-
-  async handleGuildRequest(guildId: string, approve: boolean, _comment?: string) {
-    if (approve) await this.connection.join(guildId)
-    else await this.connection.leave(guildId)
-  }
-
-  // #endregion
-}
-
-export function powerLevelOf(levels: PowerLevels, userId: string): number {
-  return levels.users?.[userId] ?? levels.users_default ?? 0
-}
-
-/** 只负责把 matrix-bot-sdk 的 sync 流接到 Bot 上。 */
-export class MatrixAdapter<C extends Context = Context> extends Adapter<C, MatrixBot<C>> {
-  static reusable = true
-
-  bot: MatrixBot<C>
-
-  constructor(ctx: C, bot: MatrixBot<C>) {
-    super(ctx)
-    this.bot = bot
-  }
-
-  async connect(bot: MatrixBot<C>) {
-    const recorder = bot.config.debugLog ? new MessageRecorder(bot.config.debugLog) : undefined
-    if (recorder) {
-      bot.connection.recorder = recorder
-      bot.logger.info('调试消息记录到 %c（含发出的消息）', recorder.file)
-    }
-
-    await bot.initialize(async (bot) => {
-      const { client } = bot.connection
-
-      client.on('room.event', (roomId: string, event: MatrixEvent) => {
-        if (event.origin_server_ts < bot.ignoreBefore) return
-        dispatchEvent(bot, roomId, event, recorder && ((session, normalized) => {
-          const quote = (session.event.message as any)?.quote
-          recorder.record({
-            ts: Date.now(),
-            dir: 'in',
-            roomId,
-            eventId: normalized.event_id,
-            type: normalized.type,
-            sender: normalized.sender,
-            originServerTs: normalized.origin_server_ts,
-            session: {
-              type: session.type,
-              content: session.content,
-              messageId: session.messageId,
-              isDirect: session.isDirect,
-              userId: session.userId,
-              quote: quote ? { id: quote.id, userId: quote.user?.id, content: quote.content } : undefined,
-            },
-            raw: normalized,
-          })
-        })).catch((error) => {
-          bot.logger.warn('failed to dispatch %s in %s: %s', event.type, roomId, error)
-          recorder?.record({ ts: Date.now(), dir: 'in', roomId, type: event.type, sender: event.sender, error: String(error), raw: event })
-        })
-      })
-
-      client.on('room.invite', (roomId: string, event: MatrixEvent<RoomMemberContent>) => {
-        bot.acceptInvite(roomId, event as MatrixEvent<RoomMemberContent>)
-      })
-
-      client.on('room.join', (roomId: string, event: MatrixEvent) => {
-        // 新房间要补发 MSC4391 的命令描述
-        void bot.publishCommandDescriptions(roomId)
-        const session = bot.session()
-        session.type = 'guild-added'
-        session.guildId = roomId
-        session.channelId = roomId
-        session.userId = event.sender
-        session.timestamp = event.origin_server_ts
-        session.setInternal('matrix', event)
-        bot.dispatch(session)
-      })
-
-      client.on('room.leave', (roomId: string, event: MatrixEvent) => {
-        const session = bot.session()
-        session.type = 'guild-deleted'
-        session.guildId = roomId
-        session.channelId = roomId
-        session.userId = event.sender
-        session.timestamp = event.origin_server_ts
-        session.setInternal('matrix', event)
-        bot.dispatch(session)
-      })
-
-      await client.start()
-      bot.logger.info('syncing as %c', bot.userId)
-
-      // 增量 sync 不会重发停机期间的邀请，启动后补一次
-      try {
-        for (const invite of await bot.connection.pendingInvites()) {
-          bot.acceptInvite(invite.roomId, invite.event as MatrixEvent<RoomMemberContent>)
-        }
-      } catch (error) {
-        bot.logger.warn('failed to fetch pending invites: %s', error)
-      }
-    })
-  }
-
-  async disconnect(bot: MatrixBot<C>) {
-    bot.connection.client.stop()
-  }
 }

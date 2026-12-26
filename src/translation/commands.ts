@@ -13,17 +13,8 @@ export const COMMAND_BLOCK = 'org.matrix.msc4391.command'
 export const STABLE_COMMAND_DESCRIPTION_EVENT = 'm.bot.command_description'
 export const STABLE_COMMAND_BLOCK = 'm.bot.command'
 
-// #region 类型 schema
-
 export type PrimitiveType =
-  | 'string'
-  | 'integer'
-  | 'boolean'
-  | 'user_id'
-  | 'server_name'
-  | 'room_alias'
-  | 'room_id'
-  | 'event_id'
+  'string' | 'integer' | 'boolean' | 'user_id' | 'server_name' | 'room_alias' | 'room_id' | 'event_id'
 
 export interface PrimitiveSchema {
   schema_type: 'primitive'
@@ -66,7 +57,6 @@ export interface CommandDescriptionContent {
   parameters?: CommandParameter[]
 }
 
-/** room_id / event_id 类型的实际取值 */
 export interface RoomReference {
   room_id: string
   via?: string[]
@@ -74,17 +64,14 @@ export interface RoomReference {
   type?: string
 }
 
-// #endregion
-
-/**
- * 提案要求：padded base64 的 sha256(command + mxid)。
- * 用于让不同 bot 的命令描述互不冲突。
- */
+/** 提案要求：padded base64 的 sha256(command + mxid)，让不同 bot 的命令描述互不冲突。 */
 export function commandStateKey(command: string, userId: string): string {
-  return createHash('sha256').update(command + userId).digest('base64')
+  return createHash('sha256')
+    .update(command + userId)
+    .digest('base64')
 }
 
-/** satori 的参数类型是自由字符串（koishi 允许自定义解析器），这里做保守映射 */
+/** satori 的参数类型是自由字符串（koishi 允许自定义解析器），这里做保守映射。 */
 export function mapArgumentType(type?: string): TypeSchema {
   const name = (type ?? 'string').toLowerCase().replace(/\[\]$/, '')
   const schema: PrimitiveSchema = { schema_type: 'primitive', type: 'string' }
@@ -118,7 +105,7 @@ function textBlock(description?: string): TextBlock | undefined {
   return { 'm.text': [{ body: description }] }
 }
 
-/** satori 的 Universal.Command 是嵌套结构，子指令会被拆成独立的描述项 */
+/** satori 的 Universal.Command 是嵌套结构，子指令会被拆成独立的描述项。 */
 export function encodeCommandDescription(command: Universal.Command): CommandDescriptionContent[] {
   const result: CommandDescriptionContent[] = []
 
@@ -143,10 +130,6 @@ export function encodeCommandDescription(command: Universal.Command): CommandDes
   return result
 }
 
-// #endregion
-
-// #region 命令调用（接收侧）
-
 export interface BotCommandBlock {
   command: string
   arguments?: Record<string, unknown>
@@ -159,14 +142,14 @@ function renderArgumentValue(value: unknown): string {
   if (Array.isArray(value)) return value.map(renderArgumentValue).filter(Boolean).join(' ')
   if (typeof value === 'object') {
     const reference = value as RoomReference
-    // room_id / event_id 对象：优先 event_id，其次 room_id
+    // 房间/事件引用对象：优先 event_id，其次 room_id
     if (reference.event_id) return reference.event_id
     if (reference.room_id) return reference.room_id
   }
   return ''
 }
 
-/** 把 MSC4391 的参数对象还原成一行命令文本的参数部分 */
+/** 把 MSC4391 的参数对象还原成一行命令文本的参数部分。 */
 export function renderCommandArguments(arguments_: Record<string, unknown> = {}): string {
   return Object.values(arguments_)
     .map(renderArgumentValue)
@@ -174,10 +157,8 @@ export function renderCommandArguments(arguments_: Record<string, unknown> = {})
     .join(' ')
 }
 
-export function readCommandBlock(content: Record<string, any>): BotCommandBlock | undefined {
+export function readCommandBlock(content: Record<string, any> | undefined): BotCommandBlock | undefined {
   const block = content?.[COMMAND_BLOCK] ?? content?.[STABLE_COMMAND_BLOCK]
-  if (!block || typeof block.command !== 'string' || !block.command.trim()) return
+  if (!block || typeof block.command !== 'string' || !block.command.trim()) return undefined
   return block as BotCommandBlock
 }
-
-// #endregion

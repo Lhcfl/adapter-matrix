@@ -1,7 +1,7 @@
 {
   "name": "@lhcfl/adapter-matrix",
   "version": "0.0.2",
-  "description": "Matrix adapter for Koishi/Satori, built on matrix-bot-sdk",
+  "description": "Matrix adapter for Koishi/Satori, built on matrix-js-sdk",
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -31,20 +31,27 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
-    "test": "node --test test/**/*.test.ts",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "vitest run test/client/index.test.ts",
+    "format": "biome format --write .",
+    "lint": "biome check .",
     "prepare": "tsc -p tsconfig.build.json"
   },
   "dependencies": {
-    "@vector-im/matrix-bot-sdk": "^0.12.0",
-    "html5parser": "^3.0.0"
+    "fake-indexeddb": "^6.2.9",
+    "html5parser": "^3.0.0",
+    "matrix-js-sdk": "^45.4.0"
   },
   "peerDependencies": {
     "@satorijs/core": "^4.6.0"
   },
   "devDependencies": {
+    "@biomejs/biome": "^2.6.11",
     "@satorijs/core": "^4.6.1",
     "@types/node": "^24.10.1",
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
   },
   "homepage": "https://github.com/Lhcfl/adapter-matrix#readme",
   "bugs": {

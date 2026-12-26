@@ -1,0 +1,223 @@
+import type { MatrixEvent as SdkMatrixEvent } from 'matrix-js-sdk'
+
+/**
+ * Matrix 侧协议类型与规范化快照。
+ * 这里只声明适配器真正读写的字段；matrix-js-sdk 类实例不离开 client/。
+ */
+
+export interface Profile {
+  displayname?: string
+  avatar_url?: string
+}
+
+export interface Mentions {
+  user_ids?: string[]
+  room?: boolean
+}
+
+export interface RelatesTo {
+  rel_type?: 'm.replace' | 'm.annotation' | 'm.thread'
+  event_id?: string
+  key?: string
+  'm.in_reply_to'?: { event_id: string }
+  is_falling_back?: boolean
+}
+
+export interface FileInfo {
+  mimetype?: string
+  size?: number
+  w?: number
+  h?: number
+  duration?: number
+}
+
+export interface EncryptedFile {
+  url: string
+  mimetype?: string
+  key?: unknown
+}
+
+export interface RoomMessageContent {
+  msgtype: string
+  body?: string
+  format?: 'org.matrix.custom.html' | string
+  formatted_body?: string
+  filename?: string
+  info?: FileInfo
+  url?: string
+  file?: EncryptedFile
+  'm.mentions'?: Mentions
+  'm.relates_to'?: RelatesTo
+  'm.new_content'?: RoomMessageContent
+}
+
+export interface MatrixEvent<T = unknown> {
+  type: string
+  event_id: string
+  room_id: string
+  sender: string
+  origin_server_ts: number
+  state_key?: string
+  content: T
+  unsigned?: {
+    age?: number
+    redacted_because?: MatrixEvent
+  }
+  redacts?: string
+}
+
+export type RawRoomMessageEvent = MatrixEvent<RoomMessageContent>
+
+export interface PowerLevels {
+  users?: Record<string, number>
+  users_default?: number
+  events?: Record<string, number>
+  events_default?: number
+  state_default?: number
+  invite?: number
+  kick?: number
+  ban?: number
+  redact?: number
+  notifications?: { room?: number }
+}
+
+export interface RoomMemberContent {
+  membership: 'invite' | 'join' | 'leave' | 'ban' | 'knock'
+  displayname?: string
+  avatar_url?: string
+  reason?: string
+  is_direct?: boolean
+}
+
+export interface ReactionContent {
+  'm.relates_to': { rel_type: 'm.annotation'; event_id: string; key: string }
+}
+
+export interface RedactionContent {
+  reason?: string
+}
+
+export interface RoomNameContent {
+  name?: string
+}
+
+export interface RoomTopicContent {
+  topic?: string
+}
+
+export interface RoomAvatarContent {
+  url?: string
+}
+
+export interface RoomCreateContent {
+  type?: string
+  room_version?: string
+  predecessor?: { room_id?: string; event_id?: string }
+}
+
+export interface SpaceChildContent {
+  via?: string[]
+  order?: string
+  suggested?: boolean
+}
+
+export interface MediaUrlInfo {
+  server: string
+  mediaId: string
+}
+
+/** 房间快照：由 client/rooms.ts 维护，translation 只读。 */
+export interface SpaceChildSnapshot {
+  roomId: string
+  via: string[]
+  order?: string
+  suggested?: boolean
+}
+
+export interface RoomSnapshot {
+  id: string
+  name?: string
+  topic?: string
+  avatarUrl?: string
+  isSpace: boolean
+  isDirect: boolean
+  membership?: RoomMemberContent['membership']
+  spaceChildren: SpaceChildSnapshot[]
+  powerLevels: PowerLevels
+  encryptionEnabled: boolean
+}
+
+export interface MemberSnapshot {
+  userId: string
+  membership: RoomMemberContent['membership']
+  displayname?: string
+  avatarUrl?: string
+}
+
+/** 出站发送计划：translation 产出，client/sender 执行。 */
+export interface OutboundText {
+  body: string
+  html?: string
+  mentions: string[]
+  mentionRoom: boolean
+}
+
+export interface OutboundMedia {
+  src?: string
+  data?: Uint8Array
+  type?: string
+  filename?: string
+  msgtype: 'm.image' | 'm.video' | 'm.audio' | 'm.file'
+}
+
+export interface OutboundPlan {
+  text?: OutboundText
+  media: OutboundMedia[]
+  replyTo?: string
+  editOf?: string
+}
+
+export interface SendResult {
+  ids: string[]
+  errors: Error[]
+}
+
+export interface SyncEventHandlers {
+  onTimeline?: (roomId: string, event: MatrixEvent<any>) => void | Promise<void>
+  onState?: (roomId: string, event: MatrixEvent<any>, live: boolean) => void | Promise<void>
+  onInvite?: (roomId: string, event: MatrixEvent<RoomMemberContent>) => void | Promise<void>
+  onMyMembership?: (payload: MyMembershipPayload) => void | Promise<void>
+  onAccountData?: (type: string, content: unknown) => void
+  onSync?: (state: string, nextSyncToken?: string) => void
+  onTimelineReset?: (roomId: string) => void
+}
+
+export interface MyMembershipPayload {
+  roomId: string
+  membership: string
+  prevMembership?: string
+  event?: MatrixEvent<any>
+  /** 启动时已经加入的房间，首个 join 不算新加入 */
+  initial: boolean
+}
+
+/**
+ * 把 matrix-js-sdk 的 MatrixEvent 还原成独立快照。
+ * content / unsigned 必须深拷贝：SDK 收到 redaction / m.replace 时会原地修改事件对象，
+ * 而后续解码是异步的。
+ */
+export function toRawEvent(sdkEvent: SdkMatrixEvent, roomId?: string): MatrixEvent<any> {
+  const raw = sdkEvent.event as Partial<MatrixEvent<any>>
+  const content = raw.content && typeof raw.content === 'object' ? structuredClone(raw.content) : {}
+  const unsigned = raw.unsigned && typeof raw.unsigned === 'object' ? structuredClone(raw.unsigned) : raw.unsigned
+  return {
+    ...raw,
+    type: raw.type ?? sdkEvent.getType(),
+    content,
+    unsigned,
+    sender: raw.sender ?? sdkEvent.getSender() ?? '',
+    origin_server_ts: raw.origin_server_ts ?? sdkEvent.getTs(),
+    event_id: raw.event_id ?? sdkEvent.getId() ?? '',
+    room_id: raw.room_id ?? sdkEvent.getRoomId() ?? roomId ?? '',
+  } as MatrixEvent<any>
+}
