@@ -32,7 +32,6 @@ import { botMemberOrUndefined } from './bot/memberOrUndefined.ts'
 import { MatrixMessageEncoder } from './bot/messageEncoder.ts'
 import { botMuteGuildMember } from './bot/muteGuildMember.ts'
 import { botPublishCommandDescriptions } from './bot/publishCommandDescriptions.ts'
-import { botRecordInvite } from './bot/recordInvite.ts'
 import { botRejectInvite } from './bot/rejectInvite.ts'
 import { botRoomSnapshotOrFallback } from './bot/roomSnapshotOrFallback.ts'
 import { botTranslateRoomEvent } from './bot/translateRoomEvent.ts'
@@ -40,7 +39,6 @@ import { botUpdateCommands } from './bot/updateCommands.ts'
 import type { MatrixService } from './client/index.ts'
 import type { MatrixConfig } from './config.ts'
 import { MatrixConfigSchema } from './config.ts'
-import type { CommandDescriptionContent } from './translation/commands.ts'
 
 export { MatrixMessageEncoder }
 
@@ -51,16 +49,7 @@ export class MatrixBot<C extends Context = Context> extends Bot<C, MatrixConfig>
   static inject = ['http']
 
   service!: MatrixService
-  /** 早于该时间戳的事件一律忽略，避免重启后回放历史消息 */
-  ignoreBefore = 0
-  // 以下状态字段由 bot/ 与 internal/ 下拆出的函数读写，TS 私有成员无法跨文件访问，故不标 private
-  /** MSC4391 命令描述：state_key -> content */
-  commandDescriptions = new Map<string, CommandDescriptionContent>()
-  /** 已发布过的内容，避免每个房间重复发同样的状态事件 */
-  publishedDescriptions = new Map<string, Map<string, string>>()
-  /** 待处理邀请的发送者与是否直接对话；用于接受邀请后登记 m.direct */
-  pendingInvites = new Map<string, { sender: string; isDirect: boolean }>()
-  mediaRouteDispose?: () => boolean
+  // bot 唯一状态就是 service；矩阵会话状态（邀请/命令描述/媒体路由句柄）一律归 client
 
   constructor(ctx: C, config: MatrixConfig) {
     super(ctx, config, 'matrix')
@@ -100,7 +89,6 @@ export class MatrixBot<C extends Context = Context> extends Bot<C, MatrixConfig>
   createDirectChannel = botCreateDirectChannel
   updateCommands = botUpdateCommands
   publishCommandDescriptions = botPublishCommandDescriptions
-  recordInvite = botRecordInvite
   acceptInvite = botAcceptInvite
   rejectInvite = botRejectInvite
 }

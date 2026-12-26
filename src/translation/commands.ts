@@ -1,7 +1,10 @@
 import { createHash } from 'node:crypto'
 import type { Universal } from '@satorijs/core'
 
+import type { CommandDescriptionContent, PrimitiveSchema, TextBlock, TypeSchema } from '../client/events.ts'
 import { msc4391 } from '../msc/msc4391.ts'
+
+export type { CommandDescriptionContent } from '../client/events.ts'
 
 export const COMMAND_DESCRIPTION_EVENT = msc4391.prefix.command_description
 export const COMMAND_BLOCK = msc4391.prefix.command
@@ -11,51 +14,8 @@ export const COMMAND_BLOCK = msc4391.prefix.command
  * https://github.com/Gnuxie/matrix-doc/blob/gnuxie/simplified-in-room-bot-commands/proposals/4391-simplified-in-room-bot-commands.md
  *
  * 提案还未稳定，按 spec 要求使用 unstable prefix。
+ * 类型定义（TypeSchema / TextBlock / CommandParameter / CommandDescriptionContent）在 client/events.ts，与客户端状态共享。
  */
-
-export type PrimitiveType =
-  'string' | 'integer' | 'boolean' | 'user_id' | 'server_name' | 'room_alias' | 'room_id' | 'event_id'
-
-export interface PrimitiveSchema {
-  schema_type: 'primitive'
-  type: PrimitiveType
-}
-
-export interface ArraySchema {
-  schema_type: 'array'
-  items: PrimitiveSchema | UnionSchema | LiteralSchema
-}
-
-export interface UnionSchema {
-  schema_type: 'union'
-  variants: (PrimitiveSchema | LiteralSchema)[]
-}
-
-export interface LiteralSchema {
-  schema_type: 'literal'
-  value: string | number | boolean
-  literal_type: 'string' | 'integer' | 'boolean'
-}
-
-export type TypeSchema = PrimitiveSchema | ArraySchema | UnionSchema | LiteralSchema
-
-/** MSC1767 Extensible Events 的 m.text 块 */
-export interface TextBlock {
-  'm.text': { body: string }[]
-}
-
-export interface CommandParameter {
-  key: string
-  schema: TypeSchema
-  description?: TextBlock
-  optional?: boolean
-}
-
-export interface CommandDescriptionContent {
-  command: string
-  description?: TextBlock
-  parameters?: CommandParameter[]
-}
 
 export interface RoomReference {
   room_id: string

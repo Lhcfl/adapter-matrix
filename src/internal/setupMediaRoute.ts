@@ -3,8 +3,8 @@ import type { Context } from '@satorijs/core'
 import type { MatrixBot } from '../bot.ts'
 
 export function setupMediaRoute<C extends Context>(bot: MatrixBot<C>): void {
-  if (bot.mediaRouteDispose) return
-  bot.mediaRouteDispose = bot.defineInternalRoute('/media', async ({ method, query }) => {
+  if (bot.service.mediaRouteDispose) return
+  bot.service.mediaRouteDispose = bot.defineInternalRoute('/media', async ({ method, query }) => {
     if (method.toUpperCase() !== 'GET') return { status: 405 }
     const mxc = query.get('mxc')
     if (!mxc?.startsWith('mxc://')) return { status: 400 }

@@ -13,7 +13,7 @@ export async function botUpdateCommands<C extends Context>(this: MatrixBot<C>, c
       descriptions.set(commandStateKey(description.command, this.service.userId), description)
     }
   }
-  this.commandDescriptions = descriptions
+  this.service.setCommandDescriptions(descriptions)
   const targets = this.config.advertiseCommandsRooms?.length
     ? this.config.advertiseCommandsRooms
     : await this.service.refreshJoinedRoomIds()

@@ -39,7 +39,6 @@ export async function botInitialize<C extends Context>(
   const profile = await this.service.getProfile(this.service.userId)
   this.user = buildUser(this.service.userId, profile, this.entities())
   await callback(this)
-  this.ignoreBefore = this.service.sync.getIgnoreBefore()
   this.logger.debug('connected to %s', this.userId)
   this.online()
 }

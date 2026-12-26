@@ -10,7 +10,6 @@ export async function handleInvite<C extends Context>(
   roomId: string,
   event: MatrixEvent<RoomMemberContent>,
 ): Promise<void> {
-  adapter.bot.recordInvite(roomId, event)
   const draft = translateInvite(roomId, event, adapter.bot.service.userId)
   dispatchDraft(adapter, draft, event)
   if (adapter.bot.config.autoJoin) {

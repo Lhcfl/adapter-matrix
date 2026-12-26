@@ -5,6 +5,7 @@ import { createSdkClient, normalizeHomeserverUrl } from './bootstrap.ts'
 import { DirectMessages, type DirectTransport } from './dms.ts'
 import { retry } from './errors.ts'
 import {
+  type CommandDescriptionContent,
   type MatrixEvent,
   type OutboundPlan,
   type Profile,
@@ -90,7 +91,14 @@ export class MatrixService {
   readonly cryptoRuntime?: PersistentIndexedDB
   private readonly logger?: LoggerLike
   private handlers: SyncEventHandlers = {}
-  private readonly seenInvites = new Set<string>()
+  /** 待处理邀请：去重 + 元信息（谁邀请的 / 是否直接对话），唯一的接受/拒绝消费点 */
+  private readonly invites = new Map<string, { sender: string; isDirect: boolean }>()
+  /** bot 注册的 /media 内部路由句柄（bot 唯一状态容器的寄生处） */
+  mediaRouteDispose?: () => boolean
+  /** MSC4391 最新命令描述全量：state_key -> content */
+  private commandDescriptions = new Map<string, CommandDescriptionContent>()
+  /** 已发布过的内容序列化（roomId -> stateKey -> serialized），重复发布去重 */
+  private publishedDescriptions = new Map<string, Map<string, string>>()
   private pendingRecoveryKey?: string
 
   private constructor(init: {
@@ -376,8 +384,8 @@ export class MatrixService {
   }
 
   private async handleInvite(roomId: string, event: MatrixEvent<RoomMemberContent>): Promise<void> {
-    if (this.seenInvites.has(roomId)) return
-    this.seenInvites.add(roomId)
+    if (this.invites.has(roomId)) return
+    this.invites.set(roomId, { sender: event.sender, isDirect: Boolean(event.content?.is_direct) })
     await this.handlers.onInvite?.(roomId, event)
   }
 
@@ -489,19 +497,27 @@ export class MatrixService {
         { logger: this.logger },
       )
     } catch (error) {
-      // 加入失败时清掉邀请去重，允许之后再次投递/重试
-      this.seenInvites.delete(roomIdOrAlias)
+      // 加入失败时清掉邀请状态，允许之后再次投递/重试
+      this.invites.delete(roomIdOrAlias)
       throw error
     }
-    this.seenInvites.delete(roomIdOrAlias)
-    this.seenInvites.delete(room.roomId)
+    this.invites.delete(roomIdOrAlias)
+    this.invites.delete(room.roomId)
     this.rooms.markJoined(room.roomId)
     this.rooms.invalidate(room.roomId)
     return room.roomId
   }
 
   async acceptInvite(roomId: string): Promise<string> {
-    return this.join(roomId)
+    const info = this.invites.get(roomId)
+    const joinedId = await this.join(roomId)
+    // 邀请元信息已消费（join 内部清理）；直接对话需要登记 m.direct
+    if (info?.isDirect && info.sender) {
+      await this.dms.addDirectRoom(info.sender, joinedId).catch((error) => {
+        this.logger?.warn?.('failed to mark %s as direct: %s', joinedId, (error as Error)?.message ?? error)
+      })
+    }
+    return joinedId
   }
 
   async leave(roomId: string, reason?: string): Promise<void> {
@@ -516,13 +532,57 @@ export class MatrixService {
         ),
       { logger: this.logger },
     )
-    this.seenInvites.delete(roomId)
+    this.invites.delete(roomId)
     this.rooms.markLeft(roomId)
     this.rooms.invalidate(roomId)
   }
 
   async declineInvite(roomId: string, reason?: string): Promise<void> {
     await this.leave(roomId, reason)
+  }
+
+  /** MSC4391：设置最新命令描述全量（由 bot 层在指令变化时调用） */
+  setCommandDescriptions(descriptions: Map<string, CommandDescriptionContent>): void {
+    this.commandDescriptions = descriptions
+  }
+
+  /**
+   * MSC4391：把当前命令描述发布为房间状态事件，已发布过的内容自动去重。
+   * 没有权限写状态事件时只打日志，不影响其他功能。
+   */
+  async publishCommandDescriptions(roomId: string, eventType: string): Promise<void> {
+    if (!this.commandDescriptions.size) return
+    const published = this.publishedDescriptions.get(roomId) ?? new Map<string, string>()
+    this.publishedDescriptions.set(roomId, published)
+
+    // 先确认有权限写状态事件，避免每个房间都撞一次 M_FORBIDDEN
+    const levels = await this.getPowerLevels(roomId).catch(() => undefined)
+    if (levels) {
+      const required = levels.events?.[eventType] ?? levels.state_default ?? 50
+      const mine = levels.users?.[this.userId] ?? levels.users_default ?? 0
+      if (mine < required) {
+        this.logger?.debug?.('skip command descriptions in %s: power level %d < %d', roomId, mine, required)
+        return
+      }
+    }
+
+    for (const [stateKey, content] of this.commandDescriptions) {
+      const serialized = JSON.stringify(content)
+      if (published.get(stateKey) === serialized) continue
+      try {
+        await this.sendStateEvent(roomId, eventType, stateKey, content as unknown as Record<string, unknown>)
+        published.set(stateKey, serialized)
+      } catch (error: any) {
+        this.logger?.debug?.(
+          'failed to publish command description %s in %s: %s',
+          content.command,
+          roomId,
+          error?.errcode ?? error,
+        )
+        // 通常是没权限，别为每个命令都打一遍
+        break
+      }
+    }
   }
 
   async invite(roomId: string, userId: string): Promise<void> {

@@ -221,3 +221,49 @@ export function toRawEvent(sdkEvent: SdkMatrixEvent, roomId?: string): MatrixEve
     room_id: raw.room_id ?? sdkEvent.getRoomId() ?? roomId ?? '',
   } as MatrixEvent<any>
 }
+
+/** MSC4391 命令参数类型（纯协议类型，见 translation/commands.ts 的映射逻辑） */
+export type PrimitiveType =
+  'string' | 'integer' | 'boolean' | 'user_id' | 'server_name' | 'room_alias' | 'room_id' | 'event_id'
+
+export interface PrimitiveSchema {
+  schema_type: 'primitive'
+  type: PrimitiveType
+}
+
+export interface ArraySchema {
+  schema_type: 'array'
+  items: PrimitiveSchema | UnionSchema | LiteralSchema
+}
+
+export interface UnionSchema {
+  schema_type: 'union'
+  variants: (PrimitiveSchema | LiteralSchema)[]
+}
+
+export interface LiteralSchema {
+  schema_type: 'literal'
+  value: string | number | boolean
+  literal_type: 'string' | 'integer' | 'boolean'
+}
+
+export type TypeSchema = PrimitiveSchema | ArraySchema | UnionSchema | LiteralSchema
+
+/** MSC1767 Extensible Events 的 m.text 块 */
+export interface TextBlock {
+  'm.text': { body: string }[]
+}
+
+export interface CommandParameter {
+  key: string
+  schema: TypeSchema
+  description?: TextBlock
+  optional?: boolean
+}
+
+/** MSC4391 命令描述状态事件 content */
+export interface CommandDescriptionContent {
+  command: string
+  description?: TextBlock
+  parameters?: CommandParameter[]
+}
